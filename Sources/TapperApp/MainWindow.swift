@@ -396,9 +396,14 @@ struct GeneralPage: View {
                     }
                     Spacer()
                     Link(destination: URL(string: "https://github.com/\(Updater.repo)")!) {
-                        Label("View on GitHub", systemImage: "arrow.up.right.square")
+                        Label {
+                            Text("Star on GitHub")
+                        } icon: {
+                            Image(systemName: "star.fill").foregroundStyle(.yellow)
+                        }
                     }
                     .buttonStyle(.bordered)
+                    .help("Opens Tapper's GitHub page, where you can star it")
                     Button("Quit Tapper") { NSApp.terminate(nil) }
                 }
             }

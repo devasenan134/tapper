@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() { showMainWindow(page: .general) }
     @objc private func openMain() { showMainWindow() }
+    @objc private func openGitHub() { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updater.repo)")!) }
 
     // MARK: Menu bar
 
@@ -128,6 +129,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         let app = NSMenu()
         app.addItem(withTitle: "About Tapper", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let star = app.addItem(withTitle: "Star Tapper on GitHub…", action: #selector(openGitHub), keyEquivalent: "")
+        star.target = self
         app.addItem(.separator())
         let settings = app.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
