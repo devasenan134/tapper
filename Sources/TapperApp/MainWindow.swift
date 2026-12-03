@@ -1,0 +1,382 @@
+import AppKit
+import SwiftUI
+import TapperCore
+
+/// Which page the main window shows.
+@MainActor
+final class Navigation: ObservableObject {
+    enum Page: String, CaseIterable, Identifiable {
+        case taps, surfaces, general
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .taps: return "Taps"
+            case .surfaces: return "Surfaces"
+            case .general: return "General"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .taps: return "hand.tap"
+            case .surfaces: return "square.stack.3d.up"
+            case .general: return "gearshape"
+            }
+        }
+    }
+    @Published var page: Page? = .taps
+}
+
+/// The main window. Closing it leaves Tapper in the menu bar.
+@MainActor
+final class MainWindowController: NSObject, NSWindowDelegate {
+    private let window: NSWindow
+    var onClose: () -> Void = {}
+
+    init(model: AppModel, nav: Navigation) {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        super.init()
+        window.title = "Tapper"
+        window.isReleasedWhenClosed = false
+        window.toolbarStyle = .unified
+        window.contentMinSize = NSSize(width: 640, height: 480)
+        window.contentViewController = NSHostingController(rootView: MainView(model: model, nav: nav))
+        window.setContentSize(NSSize(width: 760, height: 600))
+        window.delegate = self
+        if !window.setFrameUsingName("TapperMain") { window.center() }
+        window.setFrameAutosaveName("TapperMain")
+    }
+
+    var isVisible: Bool { window.isVisible }
+
+    func show() {
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) { onClose() }
+}
+
+struct MainView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var nav: Navigation
+
+    var body: some View {
+        NavigationSplitView {
+            List(Navigation.Page.allCases, selection: $nav.page) { page in
+                Label(page.title, systemImage: page.symbol).tag(page)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            switch nav.page ?? .taps {
+            case .taps: TapsPage(model: model, nav: nav)
+            case .surfaces: SurfacesPage(model: model)
+            case .general: GeneralPage(model: model)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPermissions()
+        }
+        .sheet(isPresented: $model.showOnboarding) {
+            OnboardingView(model: model)
+                .interactiveDismissDisabled()
+        }
+    }
+}
+
+// MARK: - Taps
+
+struct TapsPage: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var nav: Navigation
+    @State private var showTips = false
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 12) {
+                    LivePalmRest(model: model)
+                        .frame(height: 150)
+                        .frame(maxWidth: 420)
+                    LastTapCaption(model: model)
+                    Button("How to Tap…") { showTips = true }
+                        .buttonStyle(.link)
+                        .font(.system(size: 12))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+            }
+
+            if model.sensorProblem != nil || needsCalibration || needsAccessibility {
+                Section {
+                    if let problem = model.sensorProblem {
+                        Notice(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Motion sensor unavailable", detail: problem)
+                    }
+                    if needsCalibration {
+                        Notice(symbol: "scope", tint: .accentColor, title: "Calibrate for this surface",
+                               detail: "Takes about two minutes. Taps feel different on a desk, a bed or your lap, and calibration also teaches Tapper what to ignore.") {
+                            Button("Calibrate…") { model.calibrateNew() }
+                        }
+                    }
+                    if needsAccessibility {
+                        Notice(symbol: "lock.shield", tint: .orange, title: "Allow Accessibility",
+                               detail: "Some of your shortcuts press keys for you, which macOS only allows with Accessibility permission.") {
+                            Button("Allow…") { model.requestAccessibility() }
+                        }
+                    }
+                }
+            }
+
+            // Two explicit sections with unique row ids: rows that share an
+            // id across sections get laid out in the wrong section.
+            Section("Left of the Trackpad") {
+                ForEach(GestureSlot.all.filter { $0.side == .left }) { slot in
+                    SlotRow(model: model, slot: slot)
+                }
+            }
+            Section {
+                ForEach(GestureSlot.all.filter { $0.side == .right }) { slot in
+                    SlotRow(model: model, slot: slot)
+                }
+            } header: {
+                Text("Right of the Trackpad")
+            } footer: {
+                Text("Double and triple taps: tap with the rhythm of a double-click. A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Taps")
+        .sheet(isPresented: $showTips) { TappingTipsView() }
+    }
+
+    private var needsCalibration: Bool { model.activeProfile == nil && model.sensorProblem == nil }
+    private var needsAccessibility: Bool { model.anyBindingNeedsAccessibility && !model.hasAccessibility }
+}
+
+/// A one-line notice with an icon, explanation and optional button.
+struct Notice<Accessory: View>: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    let detail: String
+    @ViewBuilder var accessory: () -> Accessory
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            accessory()
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+extension Notice where Accessory == EmptyView {
+    init(symbol: String, tint: Color, title: String, detail: String) {
+        self.init(symbol: symbol, tint: tint, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+// MARK: - Surfaces
+
+struct SurfacesPage: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmDelete: String?
+
+    private static let dateFormat: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f
+    }()
+
+    var body: some View {
+        Form {
+            Section {
+                SurfaceRow(title: "Not Calibrated", detail: "Built-in rules. Less accurate, and nothing taught it what to ignore.",
+                           symbol: "wand.and.rays", selected: model.activeProfile == nil) {
+                    model.useProfile(named: nil)
+                }
+                ForEach(model.profiles, id: \.name) { p in
+                    SurfaceRow(title: p.name, detail: detail(p), symbol: "square.stack.3d.up.fill",
+                               selected: model.activeProfile == p.name) {
+                        model.useProfile(named: p.name)
+                    }
+                    .contextMenu {
+                        Button("Recalibrate…") { model.recalibrate(p.name) }
+                        Button("Delete…", role: .destructive) { confirmDelete = p.name }
+                    }
+                }
+            } header: {
+                Text("Where the Laptop Is")
+            } footer: {
+                Text("Taps feel different depending on what the laptop sits on. Calibrate once for each place you use it, then pick it here or from the menu bar.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Button("Calibrate New Surface…") { model.calibrateNew() }
+                    Spacer()
+                    if let name = model.activeProfile {
+                        Button("Recalibrate “\(name)”…") { model.recalibrate(name) }
+                        Button("Delete…", role: .destructive) { confirmDelete = name }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Surfaces")
+        .onAppear { model.reloadProfiles() }
+        .confirmationDialog("Delete “\(confirmDelete ?? "")”?", isPresented: Binding(
+            get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+            Button("Delete", role: .destructive) { if let n = confirmDelete { model.delete(profile: n) } }
+        } message: {
+            Text("You can calibrate it again at any time.")
+        }
+    }
+
+    private func detail(_ p: TapProfile) -> String {
+        var parts = ["Calibrated \(Self.dateFormat.string(from: p.created))"]
+        parts.append("\(p.leftCount + p.rightCount) taps, \(p.otherCount) things to ignore")
+        if p.sideUsesMic { parts.append("uses sound") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct SurfaceRow: View {
+    let title: String
+    let detail: String
+    let symbol: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol)
+                    .font(.system(size: 15))
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(.primary)
+                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .opacity(selected ? 1 : 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+// MARK: - General
+
+struct GeneralPage: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Respond to taps", isOn: $model.enabled)
+                Toggle("Show a pop-up when a shortcut runs", isOn: $model.showHUD)
+                Toggle("Play a sound", isOn: $model.playSound)
+                Toggle("Swap left and right", isOn: $model.swapSides)
+            }
+
+            Section {
+                Toggle("Listen for tap sounds", isOn: $model.useMic)
+            } header: {
+                Text("Microphone")
+            } footer: {
+                Text("The click of a finger on the palm rest tells taps apart from bumps, desk knocks and the lid. Tapper only measures how loud each millisecond is; nothing is recorded or sent. macOS shows the microphone indicator while this is on.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section("Permissions") {
+                PermissionRow(title: "Accessibility", detail: "To press keys for screenshot, media and keyboard shortcuts.",
+                              granted: model.hasAccessibility) { model.requestAccessibility() }
+                PermissionRow(title: "Input Monitoring", detail: "To ignore taps while you type or click.",
+                              granted: model.hasInputMonitoring) { model.requestInputMonitoring() }
+                PermissionRow(title: "Microphone", detail: "To hear the click of a tap.",
+                              granted: model.micStatus == .authorized) { model.requestMicrophone() }
+            }
+
+            Section {
+                Toggle("Show Tapper in the menu bar", isOn: $model.showMenuBarIcon)
+            } footer: {
+                Text(model.showMenuBarIcon ? "" : "To get back here, open Tapper again from Finder, Launchpad or Spotlight.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Open Tapper at login", isOn: Binding(
+                    get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                    .disabled(!model.canLaunchAtLogin)
+            } footer: {
+                if !model.canLaunchAtLogin {
+                    Text("Available when Tapper runs as an app (build it with scripts/build-app.sh).")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Tapper \(Self.version)")
+                        Text("Closing this window keeps Tapper running in the menu bar.")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Quit Tapper") { NSApp.terminate(nil) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("General")
+    }
+
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "(development)"
+    }
+}
+
+struct PermissionRow: View {
+    let title: String
+    let detail: String
+    let granted: Bool
+    let request: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "circle.dashed")
+                .font(.system(size: 15))
+                .foregroundStyle(granted ? Color.green : .secondary)
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !granted {
+                Button("Allow…", action: request)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: granted)
+    }
+}
