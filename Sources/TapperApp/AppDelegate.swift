@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onTap = { [weak self] side in self?.flashIcon(side) }
         model.onMenuBarIconChange = { [weak self] show in self?.statusItem.isVisible = show }
         statusItem.isVisible = model.showMenuBarIcon
+        model.updater.onPresent = { [weak self] in self?.showMainWindow() }
         model.start()
 
         if CommandLine.arguments.contains("--calibrate"), !model.showOnboarding { model.calibrateNew() } else { showMainWindow() }

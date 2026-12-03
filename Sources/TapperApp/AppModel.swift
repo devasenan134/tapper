@@ -85,6 +85,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var bindingsBeforeStarter: [GestureSlot: TapAction]?
     /// Suggests another surface or a recalibration when taps keep coming out unsure.
     let surfaceHints = SurfaceHints()
+    let updater = Updater()
 
     // MARK: Permissions
 
@@ -152,6 +153,7 @@ final class AppModel: ObservableObject {
         }
         engine.setMic(useMic, prompt: false)
         refreshPermissions()
+        updater.start()
     }
 
     func finishOnboarding() {

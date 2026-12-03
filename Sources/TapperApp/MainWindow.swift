@@ -82,6 +82,21 @@ struct MainView: View {
             OnboardingView(model: model)
                 .interactiveDismissDisabled()
         }
+        .background(UpdateSheetHost(updater: model.updater, blocked: model.showOnboarding))
+    }
+}
+
+/// Presents the update sheet over the main window (not during onboarding).
+private struct UpdateSheetHost: View {
+    @ObservedObject var updater: Updater
+    let blocked: Bool
+
+    var body: some View {
+        Color.clear
+            .sheet(isPresented: Binding(get: { updater.showSheet && !blocked },
+                                        set: { if !$0 { updater.showSheet = false; updater.justUpdated = nil } })) {
+                UpdateSheet(updater: updater)
+            }
     }
 }
 
@@ -355,6 +370,8 @@ struct GeneralPage: View {
                 Text(menuBarFooter)
                     .font(.footnote).foregroundStyle(.secondary)
             }
+
+            UpdatesSection(updater: model.updater)
 
             Section {
                 Toggle("Open Tapper at login", isOn: Binding(

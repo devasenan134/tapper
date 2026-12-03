@@ -131,6 +131,8 @@ Fast actions like switching desktops feel best on single taps.
 - **Actions** (`Actions.swift`): screenshots, media and volume keys, Mission Control, App Windows, Show Desktop, previous and next desktop, last app, Spotlight, lock screen, display off, open an app or website, run a Shortcut, or any recorded key combination.
 - **Icon**: `swift scripts/make-icon.swift` draws `App/AppIcon.icns`.
 
+**Updates** (`Updater.swift`): once a day (if enabled) Tapper asks the GitHub API for the latest release. "What's new" is the bullet list under a `## What's new` heading in the release notes, so write that part for users. Installing downloads `Tapper.zip`, unpacks it, and accepts the new app only if it satisfies the running app's designated requirement (same bundle id, same signing certificate). It then swaps the bundle in place, relaunches, and shows what's new once. Releases must therefore be signed with the same certificate as the previous one.
+
 **Signing.** macOS ties permissions to the app's signature. An ad hoc signature changes with every build, so permissions would be lost on each rebuild. `scripts/make-signing-cert.sh` creates a local self-signed certificate once, and `build-app.sh` signs with it, so the identity stays stable.
 
 ## Code layout
