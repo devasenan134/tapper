@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://devasenan134.github.io/tapper/"><b>Website</b></a> ·
   <a href="../../releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#how-to-tap">How to tap</a> ·
