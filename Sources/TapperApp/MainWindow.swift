@@ -388,10 +388,17 @@ struct GeneralPage: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Tapper \(Self.version)")
-                        Text("Closing this window keeps Tapper running in the menu bar.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            Text("Made by")
+                            Link("devasenan134", destination: URL(string: "https://github.com/devasenan134")!)
+                        }
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Link(destination: URL(string: "https://github.com/\(Updater.repo)")!) {
+                        Label("View on GitHub", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.bordered)
                     Button("Quit Tapper") { NSApp.terminate(nil) }
                 }
             }
