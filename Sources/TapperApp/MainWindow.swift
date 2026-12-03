@@ -122,10 +122,7 @@ struct TapsPage: View {
                         }
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        if model.testMode {
-                            RhythmPractice(model: model)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
+                        RhythmPractice(model: model, active: model.testMode)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)

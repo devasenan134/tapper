@@ -37,7 +37,10 @@ final class AppModel: ObservableObject {
     /// Test mode: taps light up the shortcut they would run, but nothing runs.
     /// Not saved, and switched off when the Taps page goes away, so it can't
     /// be left on by accident.
-    @Published var testMode = false
+    @Published var testMode = false {
+        // Start the rhythm strip fresh with each test.
+        didSet { if testMode, !oldValue { recentTaps = [] } }
+    }
     @Published var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon"); onMenuBarIconChange(showMenuBarIcon) }
     }

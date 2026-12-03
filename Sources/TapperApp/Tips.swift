@@ -87,10 +87,12 @@ struct TappingTipsView: View {
 }
 
 /// Tap twice and see the gap between the taps against the window Tapper
-/// accepts for a double tap (green). Shown on the Taps page in test mode. Turns "tap like a double-click" into
-/// something you can see and tune your rhythm to.
+/// accepts for a double tap (green). Turns "tap like a double-click" into
+/// something you can see and tune your rhythm to. Always on the Taps page;
+/// dimmed and idle until Test Taps is on, so practising never runs a shortcut.
 struct RhythmPractice: View {
     @ObservedObject var model: AppModel
+    var active: Bool
 
     /// The strip spans this many seconds.
     private let span = 0.6
@@ -101,7 +103,7 @@ struct RhythmPractice: View {
     /// The latest run of same-side taps that are close enough to be one gesture,
     /// or the last two taps if they weren't.
     private var run: [AppModel.TapMark] {
-        guard let last = model.recentTaps.last else { return [] }
+        guard active, let last = model.recentTaps.last else { return [] }
         var out = [last]
         for t in model.recentTaps.dropLast().reversed() {
             guard t.side == last.side, out[0].time - t.time <= span else { break }
@@ -149,12 +151,18 @@ struct RhythmPractice: View {
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
         }
+        .opacity(active ? 1 : 0.45)
+        .saturation(active ? 1 : 0)
+        .allowsHitTesting(active)
+        .animation(.easeOut(duration: 0.2), value: active)
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var verdict: some View {
         let r = run
-        if r.count < 2 {
+        if !active {
+            Text("Turn on Test Taps to practise")
+        } else if r.count < 2 {
             Text(r.isEmpty ? "Tap twice on one side" : "Now tap again")
         } else {
             let gaps = zip(r.dropFirst(), r).map { $0.time - $1.time }
