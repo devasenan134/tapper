@@ -91,18 +91,23 @@ struct TapsPage: View {
     @ObservedObject var model: AppModel
     @ObservedObject var nav: Navigation
     @State private var showTips = false
+    @State private var selection = GestureSlot(side: .right, count: 1)
 
     var body: some View {
         Form {
             Section {
-                VStack(spacing: 12) {
-                    LivePalmRest(model: model)
-                        .frame(height: 150)
-                        .frame(maxWidth: 420)
-                    LastTapCaption(model: model)
-                    Button("How to Tap…") { showTips = true }
-                        .buttonStyle(.link)
-                        .font(.system(size: 12))
+                VStack(spacing: 14) {
+                    StarterSetsBar(model: model)
+                    PalmRestMap(model: model, selection: $selection)
+                        .frame(maxWidth: 560)
+                    HStack(spacing: 10) {
+                        LastTapCaption(model: model)
+                        Spacer(minLength: 8)
+                        Button("How to Tap…") { showTips = true }
+                            .buttonStyle(.link)
+                            .font(.system(size: 12))
+                    }
+                    .frame(maxWidth: 560)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -128,28 +133,24 @@ struct TapsPage: View {
                 }
             }
 
-            // Two explicit sections with unique row ids: rows that share an
-            // id across sections get laid out in the wrong section.
-            Section("Left of the Trackpad") {
-                ForEach(GestureSlot.all.filter { $0.side == .left }) { slot in
-                    SlotRow(model: model, slot: slot)
-                }
-            }
             Section {
-                ForEach(GestureSlot.all.filter { $0.side == .right }) { slot in
-                    SlotRow(model: model, slot: slot)
-                }
+                SlotRow(model: model, slot: selection)
+                    .id(selection)
             } header: {
-                Text("Right of the Trackpad")
+                Text("\(selection.countName) · \(selection.side == .left ? "Left of the Trackpad" : "Right of the Trackpad")")
             } footer: {
-                Text("Double and triple taps: tap with the rhythm of a double-click. A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second.")
+                Text("A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Taps")
-        .sheet(isPresented: $showTips) { TappingTipsView() }
+        .sheet(isPresented: $showTips) { TappingTipsView(model: model) }
+        .onChange(of: model.lastFired) {
+            // Follow the gesture the user just made, so its settings are at hand.
+            if let f = model.lastFired, Date().timeIntervalSince(f.date) < 0.5 { selection = f.slot }
+        }
     }
 
     private var needsCalibration: Bool { model.activeProfile == nil && model.sensorProblem == nil }

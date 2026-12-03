@@ -55,6 +55,22 @@ final class AppModel: ObservableObject {
     @Published private(set) var tapSide: TapSide = .left
     @Published private(set) var sensorProblem: String?
 
+    /// One accepted tap, timed by the sensor clock (for the rhythm practice).
+    struct TapMark: Equatable {
+        var side: TapSide
+        var time: Double
+    }
+    /// The last few accepted taps, newest last.
+    @Published private(set) var recentTaps: [TapMark] = []
+    /// While above zero (onboarding's first tap, rhythm practice), taps are
+    /// shown but no shortcut runs.
+    @Published private(set) var practiceDepth = 0
+    var isPracticing: Bool { practiceDepth > 0 }
+    /// Bindings before the last starter set was applied, for Undo.
+    @Published private(set) var bindingsBeforeStarter: [GestureSlot: TapAction]?
+    /// Suggests another surface or a recalibration when taps keep coming out unsure.
+    let surfaceHints = SurfaceHints()
+
     // MARK: Permissions
 
     @Published private(set) var hasAccessibility = false
@@ -132,19 +148,25 @@ final class AppModel: ObservableObject {
             calibration.model.handle(e)
             return
         }
-        guard enabled, var side = e.side else { return }
+        guard enabled else { return }
+        if !isPracticing { surfaceHints.note(e, active: engine.detector.profile, all: profiles, model: self) }
+        guard var side = e.side else { return }
         if swapSides { side = side.flipped }
         tapSide = side
         tapPulse += 1
+        recentTaps = Array((recentTaps + [TapMark(side: side, time: e.time)]).suffix(6))
         onTap(side)
     }
+
+    func beginPractice() { practiceDepth += 1 }
+    func endPractice() { practiceDepth = max(0, practiceDepth - 1) }
 
     private func handle(_ g: TapGesture) {
         if let calibration {
             calibration.model.gesture(g)
             return
         }
-        guard enabled else { return }
+        guard enabled, !isPracticing else { return }
         let side = swapSides ? g.side.flipped : g.side
         let slot = GestureSlot(side: side, count: min(g.count, 3))
         let action = bindings[slot] ?? .none
@@ -174,7 +196,23 @@ final class AppModel: ObservableObject {
     }
 
     func binding(_ slot: GestureSlot) -> TapAction { bindings[slot] ?? .none }
-    func set(_ slot: GestureSlot, _ action: TapAction) { bindings[slot] = action }
+    func set(_ slot: GestureSlot, _ action: TapAction) {
+        bindings[slot] = action
+        bindingsBeforeStarter = nil
+    }
+
+    /// Fills all six slots from a starter set. Undo restores what was there.
+    func apply(_ set: StarterSet) {
+        let before = bindings
+        bindings = set.bindings
+        bindingsBeforeStarter = before
+    }
+
+    func undoStarter() {
+        guard let before = bindingsBeforeStarter else { return }
+        bindings = before
+        bindingsBeforeStarter = nil
+    }
 
     var anyBindingNeedsAccessibility: Bool { bindings.values.contains { $0.needsAccessibility } }
     var boundCount: Int { bindings.values.filter { !$0.isNone }.count }

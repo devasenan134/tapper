@@ -7,11 +7,12 @@ import TapperCore
 struct OnboardingView: View {
     @ObservedObject var model: AppModel
     @State private var page = Page.welcome
+    @State private var firstTapDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Permissions change in System Settings, outside the app: check often while open.
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    enum Page: Int { case welcome, permissions, calibrate }
+    enum Page: Int { case welcome, permissions, firstTap, calibrate }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +20,7 @@ struct OnboardingView: View {
                 switch page {
                 case .welcome: welcome.transition(slide)
                 case .permissions: permissions.transition(slide)
+                case .firstTap: FirstTapPage(model: model, done: $firstTapDone).transition(slide)
                 case .calibrate: calibrate.transition(slide)
                 }
             }
@@ -28,7 +30,7 @@ struct OnboardingView: View {
 
             Divider()
             HStack {
-                PageDots(index: page.rawValue, count: 3)
+                PageDots(index: page.rawValue, count: 4)
                 Spacer()
                 buttons
             }
@@ -123,7 +125,11 @@ struct OnboardingView: View {
                 .keyboardShortcut(.defaultAction)
         case .permissions:
             Button("Back") { go(.welcome) }
-            Button(allGranted ? "Continue" : "Continue Without All") { go(.calibrate) }
+            Button(allGranted ? "Continue" : "Continue Without All") { go(.firstTap) }
+                .keyboardShortcut(.defaultAction)
+        case .firstTap:
+            Button("Back") { go(.permissions) }
+            Button(firstTapDone ? "Continue" : "Skip") { go(.calibrate) }
                 .keyboardShortcut(.defaultAction)
         case .calibrate:
             Button("Later") { model.finishOnboarding() }
@@ -201,5 +207,82 @@ private struct PageDots: View {
         }
         .animation(.spring(response: 0.35, dampingFraction: 1), value: index)
         .accessibilityHidden(true)
+    }
+}
+
+/// "Tap the right palm rest": one real tap before anything else, so the
+/// first thing a new user does with Tapper is succeed. Works before
+/// calibration, with the built-in rules. No shortcut runs meanwhile.
+private struct FirstTapPage: View {
+    @ObservedObject var model: AppModel
+    @Binding var done: Bool
+    @State private var side: TapSide?
+    @State private var ripple: CGFloat = 1
+    @State private var rippleOpacity = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Circle().strokeBorder(Color.accentColor.opacity(0.18), lineWidth: 3).frame(width: 120, height: 120)
+                Circle().strokeBorder(Color.accentColor.opacity(0.4), lineWidth: 3).frame(width: 76, height: 76)
+                Circle()
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .frame(width: 76, height: 76)
+                    .scaleEffect(ripple)
+                    .opacity(rippleOpacity)
+                Circle()
+                    .fill(done ? Color.green : Color.accentColor)
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .opacity(done ? 1 : 0)
+                    )
+                    .scaleEffect(done ? 1.15 : 1)
+            }
+            .frame(height: 130)
+            .accessibilityHidden(true)
+
+            VStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 24, weight: .bold))
+                    .tracking(-0.3)
+                    .contentTransition(.opacity)
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .onAppear { model.beginPractice() }
+        .onDisappear { model.endPractice() }
+        .onChange(of: model.tapPulse) {
+            side = model.tapSide
+            if !reduceMotion {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { ripple = 1; rippleOpacity = 1 }
+                withAnimation(.easeOut(duration: 0.6)) { ripple = 2.2; rippleOpacity = 0 }
+            }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.75)) { done = true }
+        }
+    }
+
+    private var title: String {
+        guard let side else { return model.sensorProblem == nil ? "Tap the Right Palm Rest" : "Motion Sensor Unavailable" }
+        return side == .right ? "That’s a Tap" : "That’s a Tap, on the Left"
+    }
+
+    private var detail: String {
+        if let problem = model.sensorProblem, side == nil { return problem }
+        guard let side else {
+            return "With your hands on the keyboard, drop your right thumb onto the flat space right of the trackpad. A light tap is enough."
+        }
+        return side == .right
+            ? "Tapper felt it on the right. Try the left too, or a quick double tap. Calibrating next makes it even more reliable."
+            : "Tapper felt it on the left. Try the right too. Calibrating next makes it even more reliable."
     }
 }

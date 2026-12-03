@@ -46,6 +46,7 @@ struct CalibrationTips: View {
 
 /// "How to Tap": reachable any time from the Taps page.
 struct TappingTipsView: View {
+    @ObservedObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -73,6 +74,9 @@ struct TappingTipsView: View {
                        detail: "A desk, your lap and a sofa each feel different. If taps get missed or land on the wrong side, calibrate again where you are.")
             }
 
+            RhythmPractice(model: model)
+                .padding(.top, 20)
+
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
@@ -81,6 +85,96 @@ struct TappingTipsView: View {
             .padding(.top, 22)
         }
         .padding(24)
-        .frame(width: 440)
+        .frame(width: 460)
+        // Practising shouldn't fire shortcuts.
+        .onAppear { model.beginPractice() }
+        .onDisappear { model.endPractice() }
+    }
+}
+
+/// Tap twice and see the gap between the taps against the window Tapper
+/// accepts for a double tap (green). Turns "tap like a double-click" into
+/// something you can see and tune your rhythm to.
+struct RhythmPractice: View {
+    @ObservedObject var model: AppModel
+
+    /// The strip spans this many seconds.
+    private let span = 0.6
+    /// Taps closer than this are one tap ringing (the detector's refractory period).
+    private let minGap = 0.12
+    private var maxGap: Double { TapDetectorConfig().followUpWindow }
+
+    /// The latest run of same-side taps that are close enough to be one gesture,
+    /// or the last two taps if they weren't.
+    private var run: [AppModel.TapMark] {
+        guard let last = model.recentTaps.last else { return [] }
+        var out = [last]
+        for t in model.recentTaps.dropLast().reversed() {
+            guard t.side == last.side, out[0].time - t.time <= span else { break }
+            out.insert(t, at: 0)
+            if out.count == 3 { break }
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Practise the rhythm")
+                .font(.system(size: 13, weight: .semibold))
+            GeometryReader { geo in
+                let w = geo.size.width
+                let x = { (t: Double) in CGFloat(t / span) * w }
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                    Rectangle()
+                        .fill(Color.green.opacity(0.16))
+                        .frame(width: x(maxGap - minGap))
+                        .offset(x: x(minGap))
+                    if let first = run.first {
+                        ForEach(Array(run.enumerated()), id: \.offset) { _, t in
+                            Capsule()
+                                .fill(Color.accentColor)
+                                .frame(width: 4, height: 22)
+                                .offset(x: max(4, x(t.time - first.time + 0.02)) - 2)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+            }
+            .frame(height: 34)
+            .animation(.spring(response: 0.3, dampingFraction: 1), value: model.recentTaps)
+            HStack {
+                Text("0 s")
+                Spacer()
+                verdict
+                Spacer()
+                Text(String(format: "%.1f s", span))
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var verdict: some View {
+        let r = run
+        if r.count < 2 {
+            Text(r.isEmpty ? "Tap twice on one side" : "Now tap again")
+        } else {
+            let gaps = zip(r.dropFirst(), r).map { $0.time - $1.time }
+            let worst = gaps.max() ?? 0
+            let name = r.count == 3 ? "Triple tap" : "Double tap"
+            if worst <= maxGap {
+                Text(String(format: "%@ · %.2f s apart", name, gaps.last ?? 0))
+                    .foregroundStyle(Color.green)
+                    .fontWeight(.semibold)
+            } else {
+                Text(String(format: "%.2f s apart: a little quicker", worst))
+                    .foregroundStyle(Color.orange)
+                    .fontWeight(.semibold)
+            }
+        }
     }
 }

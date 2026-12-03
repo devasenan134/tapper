@@ -121,10 +121,12 @@ Fast actions like switching desktops feel best on single taps.
 
 `Sources/TapperApp/`
 
-- **Window**: *Taps* assigns an action to each of the six gestures and shows taps live; *Surfaces* picks, calibrates and deletes profiles; *General* has the switches, microphone, permissions and open at login.
-- **First launch**: a welcome sheet asks for the three permissions in one place, then offers calibration. Nothing prompts before that.
+- **Window**: *Taps* draws the deck from above with the three shortcuts for each side on the palm rest you tap (`PalmRestMap.swift`); click one to edit it below. Starter sets (`StarterSets.swift`) fill all six at once, with Undo. *Surfaces* picks, calibrates and deletes profiles; *General* has the switches, microphone, permissions and open at login.
+- **First launch**: a welcome sheet asks for the three permissions in one place, asks for one real tap (no shortcut runs) so the first thing a new user does is succeed, then offers calibration. Nothing prompts before that.
+- **How to Tap**: tips plus a rhythm strip: tap twice and see the gap against the 0.35 s double-tap window. Shortcuts don't run while it's open.
+- **Surface hints** (`SurfaceHints.swift`): when three taps within 40 s pass the filters but come out unsure, Tapper checks them against your other saved surfaces. If one would have been sure about at least two thirds of them, it suggests switching to it; otherwise it suggests calibrating here. At most once every 10 minutes.
 - **Menu bar**: on/off switch, last tap, surface picker, pop-up switch, Open Tapper, Calibrate, Settings, Quit. Closing the window leaves Tapper in the menu bar.
-- **Pop-up (HUD)**: a small glass capsule shows which shortcut ran.
+- **Pop-up (HUD)**: a slim glass capsule rises from the bottom edge on the side you tapped, says which shortcut ran, and sinks back the same way.
 - **Actions** (`Actions.swift`): screenshots, media and volume keys, Mission Control, App Windows, Show Desktop, previous and next desktop, last app, Spotlight, lock screen, display off, open an app or website, run a Shortcut, or any recorded key combination.
 - **Icon**: `swift scripts/make-icon.swift` draws `App/AppIcon.icns`.
 

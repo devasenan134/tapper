@@ -3,71 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import TapperCore
 
-// MARK: - Live palm-rest sketch
-
-/// Top-down sketch of the laptop's lower half. The palm rest you tap lights
-/// up and ripples on the frame the tap is recognised, before it's grouped
-/// into a gesture, so the feedback is immediate.
-struct LivePalmRest: View {
-    @ObservedObject var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var ripple: CGFloat = 2.2 // fully faded out
-    @State private var glow: [TapSide: Double] = [.left: 0, .right: 0]
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            let pad = 12.0
-            let keyboard = CGRect(x: pad * 2, y: pad, width: w - pad * 4, height: h * 0.42)
-            let trackpad = CGRect(x: w * 0.33, y: h * 0.53, width: w * 0.34, height: h * 0.39)
-            let palm: [TapSide: CGRect] = [
-                .left: CGRect(x: pad, y: trackpad.minY, width: trackpad.minX - pad * 2, height: trackpad.height),
-                .right: CGRect(x: trackpad.maxX + pad, y: trackpad.minY, width: w - trackpad.maxX - pad * 2, height: trackpad.height),
-            ]
-            let at = palm[model.tapSide]!
-
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color.primary.opacity(0.04))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.09)))
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-                    .frame(width: keyboard.width, height: keyboard.height)
-                    .offset(x: keyboard.minX, y: keyboard.minY)
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12))
-                    .frame(width: trackpad.width, height: trackpad.height)
-                    .offset(x: trackpad.minX, y: trackpad.minY)
-                ForEach([TapSide.left, .right], id: \.self) { side in
-                    let r = palm[side]!
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.05 + glow[side]! * 0.30))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(0.18 + glow[side]! * 0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                        .frame(width: r.width, height: r.height)
-                        .offset(x: r.minX, y: r.minY)
-                }
-                if !reduceMotion {
-                    Circle()
-                        .strokeBorder(Color.accentColor, lineWidth: 2)
-                        .frame(width: 40, height: 40)
-                        .scaleEffect(ripple)
-                        .opacity(Double(max(0, 2.2 - ripple)) / 1.2)
-                        .offset(x: at.midX - 20, y: at.midY - 20)
-                        .allowsHitTesting(false)
-                }
-            }
-        }
-        .accessibilityHidden(true)
-        .onChange(of: model.tapPulse) {
-            let side = model.tapSide
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { glow[side] = 1; if !reduceMotion { ripple = 0.6 } }
-            if !reduceMotion { withAnimation(.easeOut(duration: 0.5)) { ripple = 2.2 } }
-            withAnimation(reduceMotion ? .easeOut(duration: 0.4) : .spring(response: 0.5, dampingFraction: 1)) { glow[side] = 0 }
-        }
-    }
-}
+// MARK: - Last tap
 
 /// "Double tap · Left — Screenshot Toolbar", or a hint before the first tap.
 struct LastTapCaption: View {

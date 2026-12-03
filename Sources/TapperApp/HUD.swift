@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 import TapperCore
 
-/// A small floating badge near the bottom of the screen, on the side that
-/// was tapped, saying what the tap did. Never takes focus or blocks clicks.
+/// A slim glass capsule that rises from the bottom edge of the screen on the
+/// side that was tapped, says what the tap did, and sinks back the way it
+/// came. Never takes focus or blocks clicks.
 ///
-/// It materialises (scale + fade, critically damped) and leaves the same way;
-/// a new tap while it is showing just updates it in place. Reduce Motion:
-/// fade only.
+/// It slides with a critically damped spring; a new tap while it's showing
+/// updates it in place. Reduce Motion: fade only.
 @MainActor
 final class HUD {
     final class State: ObservableObject {
@@ -22,7 +22,7 @@ final class HUD {
     private let panel: NSPanel
     private let state = State()
     private var hideWork: DispatchWorkItem?
-    private static let size = NSSize(width: 300, height: 120)
+    private static let size = NSSize(width: 340, height: 96)
 
     init() {
         panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -40,6 +40,7 @@ final class HUD {
     }
 
     func show(slot: GestureSlot, action: TapAction, problem: String?) {
+        let sideChanged = state.visible && state.slot.side != slot.side
         state.slot = slot
         state.title = action.isNone ? "Nothing assigned" : action.title
         state.symbol = action.symbol
@@ -47,9 +48,17 @@ final class HUD {
         state.serial += 1
 
         if let screen = NSScreen.main {
+            // The palm rests sit either side of the trackpad, below the middle
+            // of the screen: rise from the bottom edge on that side.
             let f = screen.visibleFrame
-            let x = slot.side == .left ? f.midX - Self.size.width - 24 : f.midX + 24
-            panel.setFrameOrigin(NSPoint(x: x, y: f.minY + 48))
+            let centre = f.minX + f.width * (slot.side == .left ? 0.32 : 0.68)
+            let origin = NSPoint(x: centre - Self.size.width / 2, y: f.minY)
+            if sideChanged {
+                // Jumping sides mid-show: start again from the edge on the new side.
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { state.visible = false }
+            }
+            panel.setFrameOrigin(origin)
         }
         panel.orderFrontRegardless()
         withAnimation(Self.motion) { state.visible = true }
@@ -59,7 +68,7 @@ final class HUD {
             guard let self else { return }
             withAnimation(Self.motion) { self.state.visible = false }
             let serial = self.state.serial
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 if self.state.serial == serial, !self.state.visible { self.panel.orderOut(nil) }
             }
         }
@@ -70,7 +79,7 @@ final class HUD {
     private static var motion: Animation {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? .easeOut(duration: 0.18)
-            : .spring(response: 0.32, dampingFraction: 1)
+            : .spring(response: 0.34, dampingFraction: 1)
     }
 }
 
@@ -81,37 +90,51 @@ private struct HUDView: View {
     var body: some View {
         VStack {
             Spacer()
-            HStack(spacing: 12) {
-                Image(systemName: state.problem == nil ? state.symbol : "exclamationmark.triangle.fill")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(state.problem == nil ? Color.accentColor : Color.orange)
-                    .frame(width: 28)
-                    .contentTransition(.symbolEffect(.replace))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.problem ?? state.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(2)
-                    HStack(spacing: 5) {
-                        TapCountGlyph(count: state.slot.count, side: state.slot.side)
-                        Text("\(state.slot.countName) · \(state.slot.sideName)")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 10) {
+                if state.problem == nil {
+                    TapRippleGlyph()
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.orange)
+                        .frame(width: 26, height: 26)
                 }
-                Spacer(minLength: 0)
+                Text(state.problem ?? state.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text("\(state.slot.sideName) · \(state.slot.count)×")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 280)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-            .scaleEffect(state.visible || reduceMotion ? 1 : 0.92, anchor: .bottom)
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .padding(.vertical, 7)
+            .frame(maxWidth: 320)
+            .fixedSize()
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
+            .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+            .offset(y: state.visible || reduceMotion ? 0 : 70)
             .opacity(state.visible ? 1 : 0)
-            .padding(.bottom, 8)
+            .padding(.bottom, 14)
         }
-        .frame(width: 300, height: 120)
+        .frame(width: 340, height: 96)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The tap, drawn as a dot with a ring around it: the same mark as the app
+/// icon and the palm-rest ripple, so the pop-up reads as "your tap did this".
+struct TapRippleGlyph: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.accentColor.opacity(0.22))
+            Circle().fill(Color.accentColor).padding(6)
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
     }
 }
 
