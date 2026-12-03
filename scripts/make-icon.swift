@@ -1,6 +1,18 @@
-// Draws Tapper's app icon (top-down palm rest with a tap ripple on each side)
-// and writes App/AppIcon.icns.   usage: swift scripts/make-icon.swift
+// Draws Tapper's app icon ("Glass Ripple": frosted glass rings around one bright
+// tap, on a violet-to-pink gradient) and writes App/AppIcon.icns.
+// usage: swift scripts/make-icon.swift
 import AppKit
+
+let space = CGColorSpace(name: CGColorSpace.sRGB)!
+func rgb(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
+    CGColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: a)
+}
+func white(_ a: CGFloat) -> CGColor { rgb(0xFFFFFF, a) }
+func gradient(_ stops: [(CGColor, CGFloat)]) -> CGGradient {
+    CGGradient(colorsSpace: space, colors: stops.map { $0.0 } as CFArray, locations: stops.map { $0.1 })!
+}
+func circle(_ c: CGPoint, _ r: CGFloat) -> CGRect { CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2) }
 
 func draw(_ px: Int) -> NSBitmapImageRep {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
@@ -10,63 +22,76 @@ func draw(_ px: Int) -> NSBitmapImageRep {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let ctx = NSGraphicsContext.current!.cgContext
     let s = CGFloat(px) / 1024
+    // Work in a 1024 canvas with y pointing down (the same coordinates as the
+    // design mock-up). Shadow offsets are in device space, so they are scaled
+    // by hand and a negative height still means "down".
     ctx.scaleBy(x: s, y: s)
+    ctx.translateBy(x: 0, y: 1024)
+    ctx.scaleBy(x: 1, y: -1)
+    func shadow(dy: CGFloat, blur: CGFloat, alpha: CGFloat) {
+        ctx.setShadow(offset: CGSize(width: 0, height: -dy * s), blur: blur * s, color: rgb(0x000000, alpha))
+    }
 
-    // macOS icon grid: 824×824 body, 100 pt margin, continuous corners.
+    // macOS icon grid: 824×824 body, 100 pt margin.
     let body = CGRect(x: 100, y: 100, width: 824, height: 824)
-    let shape = NSBezierPath(roundedRect: body, xRadius: 185, yRadius: 185).cgPath
+    let shape = CGPath(roundedRect: body, cornerWidth: 185, cornerHeight: 185, transform: nil)
+    let center = CGPoint(x: 512, y: 512)
+
+    // Body and its drop shadow
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 28, color: NSColor.black.withAlphaComponent(0.28).cgColor)
-    ctx.addPath(shape); ctx.setFillColor(NSColor.white.cgColor); ctx.fillPath()
+    shadow(dy: 14, blur: 32, alpha: 0.3)
+    ctx.addPath(shape); ctx.setFillColor(rgb(0x5E5CE6)); ctx.fillPath()
     ctx.restoreGState()
 
-    // Aluminium deck
     ctx.saveGState()
     ctx.addPath(shape); ctx.clip()
-    let deck = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [
-        NSColor(srgbRed: 0.96, green: 0.965, blue: 0.975, alpha: 1).cgColor,
-        NSColor(srgbRed: 0.83, green: 0.845, blue: 0.87, alpha: 1).cgColor] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(deck, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
+    // Violet to pink, top-left to bottom-right
+    ctx.drawLinearGradient(gradient([(rgb(0x5E5CE6), 0), (rgb(0x9B4DF0), 0.55), (rgb(0xE9468F), 1)]),
+                           start: CGPoint(x: 100, y: 100), end: CGPoint(x: 924, y: 924), options: [])
+    // Soft light from above
+    ctx.drawRadialGradient(gradient([(white(0.28), 0), (white(0), 1)]),
+                           startCenter: CGPoint(x: 512, y: 100), startRadius: 0,
+                           endCenter: CGPoint(x: 512, y: 100), endRadius: 742, options: [])
 
-    // Keyboard well (top)
-    let kb = CGRect(x: 170, y: 560, width: 684, height: 290)
-    ctx.addPath(NSBezierPath(roundedRect: kb, xRadius: 36, yRadius: 36).cgPath)
-    ctx.setFillColor(NSColor(srgbRed: 0.16, green: 0.17, blue: 0.19, alpha: 1).cgColor); ctx.fillPath()
-    // Key rows
-    ctx.setFillColor(NSColor(srgbRed: 0.27, green: 0.28, blue: 0.31, alpha: 1).cgColor)
-    for row in 0..<4 {
-        let y = kb.minY + 28 + CGFloat(row) * 64
-        var x = kb.minX + 28 + CGFloat(row % 2) * 20
-        while x + 52 < kb.maxX - 20 {
-            ctx.addPath(NSBezierPath(roundedRect: CGRect(x: x, y: y, width: 52, height: 48), xRadius: 9, yRadius: 9).cgPath)
-            x += 64
-        }
+    // Glass rings: translucent fill, a rim lit from the top, a soft shadow
+    for (r, fill, rim) in [(CGFloat(310), CGFloat(0.10), CGFloat(6)), (215, 0.14, 7), (125, 0.20, 8)] {
+        let ring = circle(center, r)
+        ctx.saveGState()
+        shadow(dy: 12, blur: 32, alpha: 0.2)
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.addEllipse(in: ring); ctx.setFillColor(white(fill)); ctx.fillPath()
+        ctx.saveGState()
+        ctx.addEllipse(in: ring); ctx.setLineWidth(rim); ctx.replacePathWithStrokedPath(); ctx.clip()
+        ctx.drawLinearGradient(gradient([(white(0.95), 0), (white(0.2), 0.5), (white(0.45), 1)]),
+                               start: CGPoint(x: 512, y: ring.minY - rim), end: CGPoint(x: 512, y: ring.maxY + rim), options: [])
+        ctx.restoreGState()
+        ctx.endTransparencyLayer()
+        ctx.restoreGState()
     }
-    ctx.fillPath()
 
-    // Trackpad
-    let pad = CGRect(x: 352, y: 170, width: 320, height: 330)
-    ctx.addPath(NSBezierPath(roundedRect: pad, xRadius: 34, yRadius: 34).cgPath)
-    ctx.setFillColor(NSColor.white.withAlphaComponent(0.35).cgColor); ctx.fillPath()
-    ctx.addPath(NSBezierPath(roundedRect: pad.insetBy(dx: 2, dy: 2), xRadius: 32, yRadius: 32).cgPath)
-    ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.12).cgColor); ctx.setLineWidth(4); ctx.strokePath()
+    // Glow under the tap
+    ctx.drawRadialGradient(gradient([(white(0.45), 0), (white(0.3), 0.4), (white(0), 1)]),
+                           startCenter: center, startRadius: 0, endCenter: center, endRadius: 160, options: [])
 
-    // Taps: a dot with ripples on each palm rest
-    let blue = NSColor(srgbRed: 0.04, green: 0.48, blue: 1.0, alpha: 1)
-    for (cx, strong) in [(CGFloat(236), false), (CGFloat(788), true)] {
-        let c = CGPoint(x: cx, y: 335)
-        for (r, a) in [(CGFloat(108), 0.18), (CGFloat(74), 0.38)] {
-            ctx.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-            ctx.setStrokeColor(blue.withAlphaComponent(strong ? a + 0.12 : a).cgColor); ctx.setLineWidth(14); ctx.strokePath()
-        }
-        ctx.addEllipse(in: CGRect(x: c.x - 34, y: c.y - 34, width: 68, height: 68))
-        ctx.setFillColor(blue.withAlphaComponent(strong ? 1 : 0.75).cgColor); ctx.fillPath()
-    }
+    // The tap: a pearl-white dot with a highlight
+    let dotR: CGFloat = 62
+    ctx.saveGState()
+    shadow(dy: 12, blur: 32, alpha: 0.2)
+    ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+    ctx.addEllipse(in: circle(center, dotR)); ctx.clip()
+    let focus = CGPoint(x: 512 - dotR + 0.45 * dotR * 2, y: 512 - dotR + 0.3 * dotR * 2)
+    ctx.drawRadialGradient(gradient([(rgb(0xFFFFFF), 0), (rgb(0xE6ECFF), 1)]),
+                           startCenter: focus, startRadius: 0, endCenter: focus, endRadius: dotR * 1.6,
+                           options: [.drawsAfterEndLocation])
+    ctx.endTransparencyLayer()
     ctx.restoreGState()
+    ctx.addEllipse(in: CGRect(x: 512 - 31, y: 512 - 30 - 14, width: 62, height: 28))
+    ctx.setFillColor(white(0.9)); ctx.fillPath()
 
-    // Hairline edge
-    ctx.addPath(NSBezierPath(roundedRect: body.insetBy(dx: 1, dy: 1), xRadius: 184, yRadius: 184).cgPath)
-    ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.10).cgColor); ctx.setLineWidth(2); ctx.strokePath()
+    // Faint inner edge, like light catching the rim of the tile
+    ctx.addPath(CGPath(roundedRect: body.insetBy(dx: 4, dy: 4), cornerWidth: 181, cornerHeight: 181, transform: nil))
+    ctx.setStrokeColor(white(0.18)); ctx.setLineWidth(6); ctx.strokePath()
+    ctx.restoreGState()
 
     NSGraphicsContext.restoreGraphicsState()
     return rep
