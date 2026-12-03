@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tapper — your palm rests are buttons now</title>
+<meta name="description" content="Tapper turns the palm rests beside your MacBook's trackpad into six shortcut buttons. Tap once, twice or three times, on the left or the right. Free and open source.">
+<meta property="og:title" content="Tapper">
+<meta property="og:description" content="Your MacBook's palm rests are buttons now. Six shortcuts, no extra hardware.">
+<meta property="og:image" content="icon-256.png">
+<meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon-256.png">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="Tapper home">
+      <img src="icon-256.png" alt="" width="28" height="28">
+      <span>Tapper</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="btn btn-small" href="https://github.com/devasenan134/tapper/releases/latest/download/Tapper.zip">Download</a>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-copy">
+      <img class="hero-icon reveal" src="icon-256.png" alt="Tapper app icon" width="112" height="112">
+      <h1 class="reveal">Your palm rests<br>are <span class="grad">buttons</span> now.</h1>
+      <p class="lead reveal">Tap beside your MacBook's trackpad to run a shortcut. Once, twice or three times, on the left or the right. Six buttons, no extra hardware.</p>
+      <div class="cta reveal">
+        <a class="btn" href="https://github.com/devasenan134/tapper/releases/latest/download/Tapper.zip">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Download for Mac
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/devasenan134/tapper">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 2.5 2.3 4.7 5.2.8-3.8 3.6.9 5.2L10 14.4l-4.6 2.4.9-5.2L2.5 8l5.2-.8z" fill="currentColor"/></svg>
+          Star on GitHub
+        </a>
+      </div>
+      <p class="fine reveal">Free and open source · Apple silicon MacBooks · macOS 14 or later</p>
+    </div>
+
+    <div class="stage reveal" id="stage">
+      <div class="deck" id="deck" aria-label="A MacBook seen from above. Click a palm rest to try a tap.">
+        <div class="keys" id="keys" aria-hidden="true"></div>
+        <div class="lower">
+          <button class="palm" data-side="left" aria-label="Tap the left palm rest">
+            <span class="ring r1"></span><span class="ring r2"></span><span class="dot"></span>
+          </button>
+          <div class="pad" aria-hidden="true"></div>
+          <button class="palm" data-side="right" aria-label="Tap the right palm rest">
+            <span class="ring r1"></span><span class="ring r2"></span><span class="dot"></span>
+          </button>
+        </div>
+      </div>
+      <div class="capsule-lane" aria-live="polite">
+        <div class="capsule" id="capsule">
+          <span class="capsule-glyph"></span>
+          <span class="capsule-title" id="capsuleTitle">Next Desktop</span>
+          <span class="capsule-meta" id="capsuleMeta">Right · 1×</span>
+        </div>
+      </div>
+      <p class="stage-hint">Click a palm rest to try it.</p>
+    </div>
+  </section>
+
+  <!-- Six buttons -->
+  <section class="section" id="features">
+    <div class="section-head reveal">
+      <p class="eyebrow">Six buttons</p>
+      <h2>One, two or three taps.<br>Left or right.</h2>
+      <p class="sub">Each side of the trackpad holds three shortcuts. Put the one you use most on a single tap: it runs the instant you tap.</p>
+    </div>
+
+    <div class="map reveal" id="map">
+      <div class="map-col" data-side="left">
+        <div class="slot" data-count="1"><i class="dots d1"></i><span>Screenshot</span></div>
+        <div class="slot" data-count="2"><i class="dots d2"></i><span>Last App</span></div>
+        <div class="slot" data-count="3"><i class="dots d3"></i><span>Spotlight</span></div>
+      </div>
+      <div class="map-pad" aria-hidden="true"></div>
+      <div class="map-col" data-side="right">
+        <div class="slot" data-count="1"><i class="dots d1"></i><span>Next Desktop</span></div>
+        <div class="slot" data-count="2"><i class="dots d2"></i><span>Previous Desktop</span></div>
+        <div class="slot" data-count="3"><i class="dots d3"></i><span>Mission Control</span></div>
+      </div>
+    </div>
+
+    <div class="chips reveal" aria-label="Things a tap can do">
+      <span>Screenshots</span><span>Switch desktops</span><span>Mission Control</span><span>Play / pause</span>
+      <span>Volume</span><span>Spotlight</span><span>Lock screen</span><span>Open any app</span>
+      <span>Open a website</span><span>Run a Shortcut</span><span>Any key combo</span>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="section" id="how">
+    <div class="section-head reveal">
+      <p class="eyebrow">How it works</p>
+      <h2>It feels the tap.<br>And only the tap.</h2>
+      <p class="sub">Your MacBook already has a motion sensor inside. Tapper listens to it, and ignores everything that isn't you tapping a palm rest.</p>
+    </div>
+
+    <div class="steps">
+      <article class="step reveal">
+        <div class="step-art">
+          <svg viewBox="0 0 240 90" class="wave" aria-hidden="true">
+            <path pathLength="1" d="M8 52 H86 L102 14 L118 80 L130 34 L140 60 L150 46 L158 52 H232"/>
+          </svg>
+        </div>
+        <h3>Feel</h3>
+        <p>The motion sensor feels the tiny jolt of a fingertip, about 800 times a second.</p>
+      </article>
+      <article class="step reveal">
+        <div class="step-art">
+          <div class="filters" aria-hidden="true">
+            <span class="no">Typing</span><span class="no">Trackpad</span><span class="no">Desk knocks</span><span class="yes">Palm tap</span>
+          </div>
+        </div>
+        <h3>Check</h3>
+        <p>The microphone hears the click of the tap. Typing, clicks, bumps and the lid are all ignored.</p>
+      </article>
+      <article class="step reveal">
+        <div class="step-art">
+          <div class="mini-capsule" aria-hidden="true"><span class="capsule-glyph"></span>Mission Control<em>Right · 3×</em></div>
+        </div>
+        <h3>Run</h3>
+        <p>Your shortcut runs, and a small pop-up rises on the side you tapped to say what happened.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Rhythm -->
+  <section class="section rhythm-section">
+    <div class="section-head reveal">
+      <p class="eyebrow">Try it here</p>
+      <h2>Feel the rhythm.</h2>
+      <p class="sub">A double tap is like a relaxed double-click. Tap the button twice and see if you're in the window.</p>
+    </div>
+    <div class="rhythm reveal">
+      <button class="rhythm-pad" id="rhythmPad">Tap twice</button>
+      <div class="strip" id="strip" aria-hidden="true">
+        <div class="window"></div>
+      </div>
+      <div class="strip-labels"><span>0 s</span><span id="rhythmVerdict" aria-live="polite">Tap the button twice</span><span>0.6 s</span></div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="section">
+    <div class="section-head reveal">
+      <p class="eyebrow">Made with care</p>
+      <h2>Everything you need.<br>Nothing you don't.</h2>
+    </div>
+    <div class="grid">
+      <article class="card reveal">
+        <div class="card-icon">✦</div>
+        <h3>Starter sets</h3>
+        <p>Everyday, Windows, Media or Slides fills all six taps in one click. Change any of them after.</p>
+      </article>
+      <article class="card reveal">
+        <div class="card-icon">◎</div>
+        <h3>Calibrates to you</h3>
+        <p>Two minutes of tapping teaches Tapper how your taps feel, on your desk, your lap or the sofa.</p>
+      </article>
+      <article class="card reveal">
+        <div class="card-icon">✓</div>
+        <h3>Test Taps</h3>
+        <p>Check your single, double and triple taps light up the right shortcut, without running anything.</p>
+      </article>
+      <article class="card reveal">
+        <div class="card-icon">⇄</div>
+        <h3>Knows when you move</h3>
+        <p>Moved from desk to lap? Tapper notices taps getting missed and suggests the right surface.</p>
+      </article>
+      <article class="card reveal">
+        <div class="card-icon">↻</div>
+        <h3>Keeps itself current</h3>
+        <p>Checks for new versions once a day, shows what's new, and can install updates for you.</p>
+      </article>
+      <article class="card reveal">
+        <div class="card-icon">◐</div>
+        <h3>At home on your Mac</h3>
+        <p>Lives in the menu bar, follows Light and Dark mode, and respects Reduce Motion.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Privacy -->
+  <section class="section privacy" id="privacy">
+    <div class="section-head reveal">
+      <p class="eyebrow">Privacy</p>
+      <h2>Stays on your Mac.</h2>
+      <p class="sub">Nothing is recorded, stored or sent anywhere. Tapper asks for three permissions, and here is exactly why.</p>
+    </div>
+    <div class="perms">
+      <div class="perm reveal"><h3>Microphone</h3><p>Hears the <em>click</em> of a tap, to tell it from a bump. Only a loudness level is measured. No audio is kept.</p></div>
+      <div class="perm reveal"><h3>Input Monitoring</h3><p>Knows <em>when</em> you type or touch the trackpad, so those never count as taps. Never <em>which</em> keys.</p></div>
+      <div class="perm reveal"><h3>Accessibility</h3><p>Lets your shortcuts press keys for you, like taking a screenshot or switching desktops.</p></div>
+    </div>
+  </section>
+
+  <!-- Install -->
+  <section class="section" id="install">
+    <div class="section-head reveal">
+      <p class="eyebrow">Get started</p>
+      <h2>Up and tapping<br>in three minutes.</h2>
+    </div>
+    <ol class="install">
+      <li class="reveal"><span class="num">1</span><div><h3>Download</h3><p>Unzip <b>Tapper.zip</b> and drag Tapper into Applications.</p></div></li>
+      <li class="reveal"><span class="num">2</span><div><h3>Open it</h3><p>Tapper isn't notarized yet, so the first time macOS blocks it. Go to <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p></div></li>
+      <li class="reveal"><span class="num">3</span><div><h3>Allow and calibrate</h3><p>Allow the three permissions, try your first tap, then calibrate for about two minutes.</p></div></li>
+    </ol>
+    <div class="cta center reveal">
+      <a class="btn" href="https://github.com/devasenan134/tapper/releases/latest/download/Tapper.zip">Download for Mac</a>
+      <a class="btn btn-ghost" href="https://github.com/devasenan134/tapper/releases/latest">Release notes</a>
+    </div>
+    <p class="fine center reveal">Needs a MacBook with Apple silicon and macOS 14 or later.</p>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="brand"><img src="icon-256.png" alt="" width="22" height="22"><span>Tapper</span></div>
+    <p>Made by <a href="https://github.com/devasenan134">devasenan134</a> · <a href="https://github.com/devasenan134/tapper">Source on GitHub</a> · Apache 2.0</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
