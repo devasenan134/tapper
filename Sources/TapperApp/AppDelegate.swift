@@ -24,6 +24,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    /// With "⌘Q quits Tapper" off, ⌘Q only closes the window and Tapper keeps
+    /// running in the menu bar. Quit buttons, logging out and shutting down
+    /// still quit.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if !model.commandQQuits, let e = NSApp.currentEvent, e.type == .keyDown,
+           e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           e.charactersIgnoringModifiers?.lowercased() == "q" {
+            NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }.forEach { $0.performClose(nil) }
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
     /// Opening Tapper again (Finder, Launchpad, Spotlight, the Dock) brings the window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()

@@ -28,6 +28,16 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var bindings: [GestureSlot: TapAction] { didSet { saveBindings(); updateLimits() } }
+    /// ⌘Q quits Tapper (the default), or only closes the window and leaves
+    /// Tapper running in the menu bar.
+    @Published var commandQQuits: Bool { didSet { defaults.set(commandQQuits, forKey: "commandQQuits") } }
+    @Published var appearance: Appearance {
+        didSet { defaults.set(appearance.rawValue, forKey: "appearance"); appearance.apply() }
+    }
+    /// Test mode: taps light up the shortcut they would run, but nothing runs.
+    /// Not saved, and switched off when the Taps page goes away, so it can't
+    /// be left on by accident.
+    @Published var testMode = false
     @Published var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon"); onMenuBarIconChange(showMenuBarIcon) }
     }
@@ -47,6 +57,8 @@ final class AppModel: ObservableObject {
         var action: TapAction
         var date: Date
         var problem: String?
+        /// Recognised in test mode: shown, not run.
+        var test = false
     }
     /// The last gesture and what it did.
     @Published private(set) var lastFired: Fired?
@@ -92,6 +104,8 @@ final class AppModel: ObservableObject {
         swapSides = d.bool(forKey: "swapSides")
         useMic = d.object(forKey: "useMic") as? Bool ?? true
         showMenuBarIcon = d.object(forKey: "showMenuBarIcon") as? Bool ?? true
+        commandQQuits = d.object(forKey: "commandQQuits") as? Bool ?? true
+        appearance = Appearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         showOnboarding = !d.bool(forKey: "onboarded")
         bindings = Self.loadBindings()
         engine = LiveTapEngine(config: TapDetectorConfig())
@@ -119,6 +133,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.calibration?.model.lidAngle(angle) }
         }
 
+        appearance.apply()
         reloadProfiles()
         if let name = defaults.string(forKey: "profile"), let p = profiles.first(where: { $0.name == name }) {
             use(p)
@@ -170,6 +185,10 @@ final class AppModel: ObservableObject {
         let side = swapSides ? g.side.flipped : g.side
         let slot = GestureSlot(side: side, count: min(g.count, 3))
         let action = bindings[slot] ?? .none
+        if testMode {
+            lastFired = Fired(slot: slot, action: action, date: Date(), test: true)
+            return
+        }
         let problem = ActionRunner.run(action)
         lastFired = Fired(slot: slot, action: action, date: Date(), problem: problem)
         if showHUD { hud.show(slot: slot, action: action, problem: problem) }
@@ -366,5 +385,26 @@ final class AppModel: ObservableObject {
             NSLog("Tapper: launch at login: \(error)")
         }
         refreshPermissions()
+    }
+}
+
+/// The app's light or dark look, or the system's.
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    @MainActor func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 }

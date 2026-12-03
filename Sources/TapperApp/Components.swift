@@ -16,7 +16,15 @@ struct LastTapCaption: View {
                     TapCountGlyph(count: f.slot.count, side: f.slot.side)
                     Text("\(f.slot.countName) · \(f.slot.sideName)").foregroundStyle(.secondary)
                     Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.tertiary)
-                    if let p = f.problem {
+                    if f.test {
+                        Label(f.action.isNone ? "Nothing assigned" : f.action.title, systemImage: f.action.symbol)
+                            .foregroundStyle(f.action.isNone ? .secondary : .primary)
+                        Text("Test · not run")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+                    } else if let p = f.problem {
                         Text(p).foregroundStyle(.orange)
                     } else {
                         Label(f.action.isNone ? "Nothing assigned" : f.action.title, systemImage: f.action.symbol)

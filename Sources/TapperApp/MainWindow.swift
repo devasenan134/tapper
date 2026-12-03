@@ -92,6 +92,7 @@ struct TapsPage: View {
     @ObservedObject var nav: Navigation
     @State private var showTips = false
     @State private var selection = GestureSlot(side: .right, count: 1)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Form {
@@ -108,6 +109,30 @@ struct TapsPage: View {
                             .font(.system(size: 12))
                     }
                     .frame(maxWidth: 560)
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle(isOn: $model.testMode) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Test Taps").font(.system(size: 12, weight: .medium))
+                                Text(model.testMode
+                                     ? "Tap away: each gesture lights up its shortcut, but nothing runs."
+                                     : "Check single, double and triple taps without running anything.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        if model.testMode {
+                            RhythmPractice(model: model)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(model.testMode ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.03)))
+                    .frame(maxWidth: 560)
+                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 1), value: model.testMode)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -147,6 +172,7 @@ struct TapsPage: View {
         .formStyle(.grouped)
         .navigationTitle("Taps")
         .sheet(isPresented: $showTips) { TappingTipsView(model: model) }
+        .onDisappear { model.testMode = false }
         .onChange(of: model.lastFired) {
             // Follow the gesture the user just made, so its settings are at hand.
             if let f = model.lastFired, Date().timeIntervalSince(f.date) < 0.5 { selection = f.slot }
@@ -319,9 +345,17 @@ struct GeneralPage: View {
             }
 
             Section {
+                Picker("Appearance", selection: $model.appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+
+            Section {
                 Toggle("Show Tapper in the menu bar", isOn: $model.showMenuBarIcon)
+                Toggle("⌘Q quits Tapper", isOn: $model.commandQQuits)
             } footer: {
-                Text(model.showMenuBarIcon ? "" : "To get back here, open Tapper again from Finder, Launchpad or Spotlight.")
+                Text(menuBarFooter)
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
@@ -350,6 +384,13 @@ struct GeneralPage: View {
         }
         .formStyle(.grouped)
         .navigationTitle("General")
+    }
+
+    private var menuBarFooter: String {
+        var parts: [String] = []
+        if !model.commandQQuits { parts.append("⌘Q closes the window and Tapper keeps working in the menu bar. Use Quit Tapper to stop it.") }
+        if !model.showMenuBarIcon { parts.append("To get back here, open Tapper again from Finder, Launchpad or Spotlight.") }
+        return parts.joined(separator: " ")
     }
 
     static var version: String {

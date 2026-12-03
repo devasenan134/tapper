@@ -62,7 +62,7 @@ struct TappingTipsView: View {
                        detail: "On the palm rest beside the trackpad, left or right. With your hands in typing position, drop a thumb onto it like hitting the space bar.")
                 TipRow(symbol: "2.circle",
                        title: "Double and triple taps",
-                       detail: "Tap with the rhythm of a double-click: about 0.15 to 0.3 seconds between taps. Taps more than a third of a second apart count as separate single taps.")
+                       detail: "Tap with the rhythm of a double-click: about 0.15 to 0.3 seconds between taps. Taps more than a third of a second apart count as separate single taps. Turn on Test Taps to practise the rhythm.")
                 TipRow(symbol: "bolt",
                        title: "Single taps are instant",
                        detail: "When a side has only a single tap assigned, it runs right away. Assigning a double or triple tap makes single taps there wait a third of a second.")
@@ -74,9 +74,6 @@ struct TappingTipsView: View {
                        detail: "A desk, your lap and a sofa each feel different. If taps get missed or land on the wrong side, calibrate again where you are.")
             }
 
-            RhythmPractice(model: model)
-                .padding(.top, 20)
-
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }
@@ -86,14 +83,11 @@ struct TappingTipsView: View {
         }
         .padding(24)
         .frame(width: 460)
-        // Practising shouldn't fire shortcuts.
-        .onAppear { model.beginPractice() }
-        .onDisappear { model.endPractice() }
     }
 }
 
 /// Tap twice and see the gap between the taps against the window Tapper
-/// accepts for a double tap (green). Turns "tap like a double-click" into
+/// accepts for a double tap (green). Shown on the Taps page in test mode. Turns "tap like a double-click" into
 /// something you can see and tune your rhythm to.
 struct RhythmPractice: View {
     @ObservedObject var model: AppModel
