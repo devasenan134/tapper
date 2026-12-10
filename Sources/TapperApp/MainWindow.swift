@@ -351,7 +351,8 @@ struct GeneralPage: View {
                 PermissionRow(title: "Accessibility", detail: "To press keys for screenshot, media and keyboard shortcuts.",
                               granted: model.hasAccessibility) { model.requestAccessibility() }
                 PermissionRow(title: "Input Monitoring", detail: "To ignore taps while you type or click.",
-                              granted: model.hasInputMonitoring) { model.requestInputMonitoring() }
+                              granted: model.hasInputMonitoring,
+                              reopen: model.inputMonitoringAsked ? { model.reopen() } as () -> Void : nil) { model.requestInputMonitoring() }
                 PermissionRow(title: "Microphone", detail: "To hear the click of a tap.",
                               granted: model.micStatus == .authorized) { model.requestMicrophone() }
             }
@@ -404,7 +405,7 @@ struct GeneralPage: View {
                     }
                     .buttonStyle(.bordered)
                     .help("Opens Tapper's GitHub page, where you can star it")
-                    Button("Quit Tapper") { NSApp.terminate(nil) }
+                    Button("Quit Tapper") { quitTapper() }
                 }
             }
         }
@@ -428,6 +429,8 @@ struct PermissionRow: View {
     let title: String
     let detail: String
     let granted: Bool
+    /// Offered once the permission was asked for and still reads as off.
+    var reopen: (() -> Void)? = nil
     let request: () -> Void
 
     var body: some View {
@@ -438,10 +441,15 @@ struct PermissionRow: View {
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(reopen != nil && !granted ? "Switch Tapper on in System Settings, then reopen Tapper." : detail)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             Spacer()
-            if !granted {
+            if !granted, let reopen {
+                Button("Settings…", action: request)
+                Button("Reopen", action: reopen)
+                    .help("Quit and open Tapper again")
+            } else if !granted {
                 Button("Allow…", action: request)
             }
         }

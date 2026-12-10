@@ -93,6 +93,12 @@ final class AppModel: ObservableObject {
     @Published private(set) var hasInputMonitoring = false
     @Published private(set) var micStatus: AVAuthorizationStatus = .notDetermined
     @Published private(set) var launchAtLogin = false
+    /// Input Monitoring was asked for in this run and still reads as off.
+    /// macOS can keep telling a running app "no" after the switch is turned
+    /// on in System Settings, until the app is reopened, so the UI offers that.
+    @Published private(set) var inputMonitoringAsked = false
+    /// Reopened from the onboarding permissions page: go straight back to it.
+    let resumeOnboardingAtPermissions: Bool
 
     /// Set by the app delegate.
     var onTap: (TapSide) -> Void = { _ in }
@@ -111,6 +117,8 @@ final class AppModel: ObservableObject {
         commandQQuits = d.object(forKey: "commandQQuits") as? Bool ?? true
         appearance = Appearance(rawValue: d.string(forKey: "appearance") ?? "") ?? .system
         showOnboarding = !d.bool(forKey: "onboarded")
+        resumeOnboardingAtPermissions = d.bool(forKey: "resumeOnboardingAtPermissions")
+        d.removeObject(forKey: "resumeOnboardingAtPermissions")
         bindings = Self.loadBindings()
         engine = LiveTapEngine(config: TapDetectorConfig())
     }
@@ -337,11 +345,35 @@ final class AppModel: ObservableObject {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
+    // Input Monitoring is less dependable than the others: the system prompt
+    // often doesn't appear (macOS just adds Tapper to the list, switched off),
+    // so Allow always ends in System Settings. A second press only reopens the
+    // pane: clearing the entry again would undo a switch the user just turned
+    // on that this run can't see yet.
     func requestInputMonitoring() {
         guard !CGPreflightListenEventAccess() else { return refreshPermissions() }
-        resetPermission("ListenEvent")
-        _ = CGRequestListenEventAccess()
-        refreshPermissions()
+        if !inputMonitoringAsked {
+            NSApp.activate(ignoringOtherApps: true)
+            resetPermission("ListenEvent")
+            _ = CGRequestListenEventAccess()
+            refreshPermissions()
+            guard !hasInputMonitoring else { return }
+            inputMonitoringAsked = true
+        }
+        openSettings("Privacy_ListenEvent")
+    }
+
+    /// Closes the setup and update sheets so Tapper can quit. Setup isn't
+    /// marked done, so it shows again next time.
+    func closeSheets() {
+        showOnboarding = false
+        updater.showSheet = false
+    }
+
+    /// Quits and opens Tapper again, so a newly allowed permission takes hold.
+    func reopen() {
+        if showOnboarding { defaults.set(true, forKey: "resumeOnboardingAtPermissions") }
+        Updater.relaunch(Bundle.main.bundleURL)
     }
 
     func requestMicrophone() {

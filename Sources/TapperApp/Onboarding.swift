@@ -6,13 +6,18 @@ import TapperCore
 /// then an offer to calibrate. Nothing in the app prompts before this.
 struct OnboardingView: View {
     @ObservedObject var model: AppModel
-    @State private var page = Page.welcome
+    @State private var page: Page
     @State private var firstTapDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Permissions change in System Settings, outside the app: check often while open.
     private let poll = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     enum Page: Int { case welcome, permissions, firstTap, calibrate }
+
+    init(model: AppModel) {
+        self.model = model
+        _page = State(initialValue: model.resumeOnboardingAtPermissions ? .permissions : .welcome)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -83,7 +88,8 @@ struct OnboardingView: View {
                     symbol: "keyboard", title: "Input Monitoring",
                     detail: "Ignores jolts from typing and clicking. Tapper only sees when, never which key.",
                     granted: model.hasInputMonitoring,
-                    request: model.requestInputMonitoring)
+                    request: model.requestInputMonitoring,
+                    reopen: model.inputMonitoringAsked ? { model.reopen() } as () -> Void : nil)
                 Divider().padding(.leading, 44)
                 OnboardingPermission(
                     symbol: "accessibility", title: "Accessibility",
@@ -163,6 +169,8 @@ private struct OnboardingPermission: View {
     let detail: String
     let granted: Bool
     let request: () -> Void
+    /// Offered once the permission was asked for and still reads as off.
+    var reopen: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -172,7 +180,8 @@ private struct OnboardingPermission: View {
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(reopen != nil && !granted ? "Switch Tapper on in System Settings, then reopen Tapper." : detail)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
@@ -183,6 +192,13 @@ private struct OnboardingPermission: View {
                     .foregroundStyle(.green)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                     .help("Allowed")
+            } else if let reopen {
+                HStack(spacing: 6) {
+                    Button("Settings…", action: request)
+                    Button("Reopen", action: reopen)
+                        .help("Quit and open Tapper again")
+                }
+                .transition(.opacity)
             } else {
                 Button("Allow…", action: request)
                     .transition(.opacity)
@@ -190,6 +206,7 @@ private struct OnboardingPermission: View {
         }
         .padding(.vertical, 10)
         .animation(.spring(response: 0.35, dampingFraction: 1), value: granted)
+        .animation(.easeOut(duration: 0.2), value: reopen != nil)
     }
 }
 

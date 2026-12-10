@@ -19,6 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.isVisible = model.showMenuBarIcon
         model.updater.onPresent = { [weak self] in self?.showMainWindow() }
         model.start()
+        // System Settings' "Quit & Reopen" (after Input Monitoring is switched
+        // on), logging out and other apps quit Tapper with this event; route it
+        // through quitTapper so an open sheet doesn't block it.
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(handleQuit(_:withReply:)),
+            forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
 
         if CommandLine.arguments.contains("--calibrate"), !model.showOnboarding { model.calibrateNew() } else { showMainWindow() }
     }
@@ -29,13 +35,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// running in the menu bar. Quit buttons, logging out and shutting down
     /// still quit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if !model.commandQQuits, let e = NSApp.currentEvent, e.type == .keyDown,
-           e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-           e.charactersIgnoringModifiers?.lowercased() == "q" {
-            NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }.forEach { $0.performClose(nil) }
+        if isCommandQClose {
+            closeWindows()
             return .terminateCancel
         }
         return .terminateNow
+    }
+
+    private var isCommandQClose: Bool {
+        guard !model.commandQQuits, let e = NSApp.currentEvent, e.type == .keyDown else { return false }
+        return e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+            && e.charactersIgnoringModifiers?.lowercased() == "q"
+    }
+
+    private func closeWindows() {
+        NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }.forEach { $0.performClose(nil) }
+    }
+
+    @objc private func quitFromMenu() {
+        if isCommandQClose { closeWindows() } else { quitTapper() }
+    }
+
+    @objc private func handleQuit(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
+        quitTapper()
     }
 
     /// Opening Tapper again (Finder, Launchpad, Spotlight, the Dock) brings the window back.
@@ -86,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.popover.performClose(nil)
                 self?.model.calibrateNew()
             },
-            quit: { NSApp.terminate(nil) })
+            quit: { quitTapper() })
         popover.contentViewController = NSHostingController(rootView: MenuBarPanel(model: model, actions: actions))
     }
 
@@ -140,7 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         others.keyEquivalentModifierMask = [.command, .option]
         app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Quit Tapper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = app.addItem(withTitle: "Quit Tapper", action: #selector(quitFromMenu), keyEquivalent: "q")
+        quit.target = self
         appItem.submenu = app
         main.addItem(appItem)
 
@@ -168,4 +191,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windowsMenu = window
         return main
     }
+}
+
+/// Quits Tapper. AppKit won't quit while a window has a sheet attached (the
+/// setup sheet, the update sheet): it gives up without even asking the app
+/// delegate. SwiftUI owns those sheets and ignores `endSheet`, so close them
+/// through the model and quit once they're gone.
+@MainActor func quitTapper(attempt: Int = 0) {
+    let hasSheet = NSApp.windows.contains { $0.attachedSheet != nil }
+    if hasSheet, attempt < 20 {
+        if attempt == 0 { (NSApp.delegate as? AppDelegate)?.model.closeSheets() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { quitTapper(attempt: attempt + 1) }
+        return
+    }
+    NSApp.terminate(nil)
+    // terminate only returns when the quit was refused.
+    exit(0)
 }

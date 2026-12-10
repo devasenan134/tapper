@@ -252,13 +252,13 @@ final class Updater: ObservableObject {
     }
 
     /// Waits for this process to quit, then opens the new copy.
-    private static func relaunch(_ app: URL) {
+    static func relaunch(_ app: URL) {
         let pid = ProcessInfo.processInfo.processIdentifier
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", app.path]
         try? p.run()
-        NSApp.terminate(nil)
+        quitTapper()
     }
 
     /// First launch after an update: show what's new, once.
