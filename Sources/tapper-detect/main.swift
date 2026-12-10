@@ -4,6 +4,7 @@ import TapperCore
 // tapper-detect: run the left/right tap classifier
 //
 //   tapper-detect replay <recording folder>...   score it on saved recordings
+//   tapper-detect gestures <recording folder>... print recording,time,side,count per gesture (CSV)
 //   tapper-detect live                           classify taps as you make them
 //   tapper-detect train --name Desk <folder>...  learn a surface profile from
 //                                                left/right tap recordings
@@ -113,6 +114,11 @@ func readCSV(_ url: URL) -> [[Substring]] {
 
 func expectedSide(_ label: String) -> TapSide?? {
     // .some(side) for tap recordings, .some(nil) for "nothing should fire", nil if unknown
+    if label.hasPrefix("tap-") {   // the surface can be in the label too: tap-left-single-desk
+        if label.contains("left") { return .some(.left) }
+        if label.contains("right") { return .some(.right) }
+        if label.contains("mixed") || label.contains("after-typing") { return nil }
+    }
     if label.hasPrefix("not-tap") || label.contains("desk") || label.contains("move") || label.contains("lid")
         || label.contains("typing") || label.contains("click") || label.contains("normal-use") { return .some(nil) }
     if label.contains("left") { return .some(.left) }
@@ -152,6 +158,7 @@ func printPositionMap() {
 
 /// Runs a detector over one recording. Returns the label and every candidate.
 var lastGestures: [Int: Int] = [:]
+var lastGestureList: [TapGesture] = []
 
 func run(_ folder: String, calibrating: Bool = false) -> (label: String, events: [TapEvent])? {
     let dir = URL(fileURLWithPath: folder, isDirectory: true)
@@ -202,7 +209,8 @@ func run(_ folder: String, calibrating: Bool = false) -> (label: String, events:
     // Group into single / double / triple taps, as the app does.
     let grouper = GestureGrouper(window: detector.config.followUpWindow)
     var gestures: [Int: Int] = [:]
-    grouper.onGesture = { gestures[$0.count, default: 0] += 1 }
+    lastGestureList = []
+    grouper.onGesture = { gestures[$0.count, default: 0] += 1; lastGestureList.append($0) }
     detector.onEvent = { e in
         events.append(e)
         if let side = e.side { grouper.add(side, at: e.time) }
@@ -342,6 +350,11 @@ func allRecordings(_ given: [String]) -> [String] {
 switch args.first {
 case "replay":
     replay(allRecordings(Array(args.dropFirst())))
+case "gestures":
+    for folder in args.dropFirst() where run(folder) != nil {
+        let id = URL(fileURLWithPath: folder).lastPathComponent
+        for g in lastGestureList { print(String(format: "%@,%.3f,%@,%d", id, g.time, g.side.rawValue, g.count)) }
+    }
 case "train":
     train(allRecordings(Array(args.dropFirst())))
 case "live":
@@ -350,6 +363,7 @@ default:
     print("""
     usage:
       tapper-detect replay [recording folder...]   score the classifier (default: all recordings)
+      tapper-detect gestures <recording folder...> print recording,time,side,count per gesture (CSV)
       tapper-detect live                           classify taps as you make them
       tapper-detect train --name NAME [folder...]  learn a surface profile from left/right recordings
                                                    (--out FILE to save somewhere else)
