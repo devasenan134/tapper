@@ -116,6 +116,14 @@ struct ActionMenu: View {
     var body: some View {
         Menu {
             Button { model.set(slot, .none) } label: { Label(noneTitle, systemImage: "circle.dashed") }
+            let suggested = AppSuggestions.actions(for: model.editingApp)
+            if !suggested.isEmpty {
+                Section(model.appShortcuts.first { $0.bundleID == model.editingApp }?.name ?? "This App") {
+                    ForEach(suggested, id: \.name) { a in
+                        Button { model.set(slot, .keyboard(a.combo)) } label: { Text("\(a.name)   \(a.combo.display)") }
+                    }
+                }
+            }
             ForEach(BuiltInAction.Group.allCases, id: \.self) { group in
                 Section(group.rawValue) {
                     ForEach(BuiltInAction.allCases.filter { $0.group == group }) { a in

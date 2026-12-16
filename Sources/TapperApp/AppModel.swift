@@ -273,11 +273,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Adds an app (or picks it if already there) and starts editing its shortcuts.
+    /// A well-known app starts with its usual shortcuts filled in.
     func addApp(at url: URL) -> Bool {
         guard let id = Bundle(url: url)?.bundleIdentifier else { return false }
         if !appShortcuts.contains(where: { $0.bundleID == id }) {
             let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-            appShortcuts.append(AppShortcuts(bundleID: id, name: name, path: url.path, bindings: [:]))
+            var filled: [String: TapAction] = [:]
+            for a in AppSuggestions.actions(for: id) { if let slot = a.slot { filled[slot.id] = .keyboard(a.combo) } }
+            appShortcuts.append(AppShortcuts(bundleID: id, name: name, path: url.path, bindings: filled))
             appShortcuts.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
         editingApp = id

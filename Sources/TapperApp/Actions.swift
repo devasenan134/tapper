@@ -27,6 +27,8 @@ struct KeyCombo: Hashable, Codable {
     var keyCode: UInt16
     var modifiers: UInt64 // CGEventFlags raw value (command/option/control/shift only)
     var display: String
+    /// What it does, for ready-made app shortcuts ("Mute or Unmute"); nil for recorded ones.
+    var name: String? = nil
 }
 
 enum BuiltInAction: String, CaseIterable, Codable, Identifiable {
@@ -126,7 +128,7 @@ enum TapAction: Hashable, Codable {
         case .openApp(let path): return "Open \(FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: ""))"
         case .openURL(let url): return url.isEmpty ? "Open Website" : "Open \(URL(string: url)?.host() ?? url)"
         case .runShortcut(let name): return name.isEmpty ? "Run Shortcut" : "Run “\(name)”"
-        case .keyboard(let k): return k.display.isEmpty ? "Keyboard Shortcut" : "Press \(k.display)"
+        case .keyboard(let k): return k.name ?? (k.display.isEmpty ? "Keyboard Shortcut" : "Press \(k.display)")
         }
     }
 
