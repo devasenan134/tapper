@@ -28,6 +28,12 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var bindings: [GestureSlot: TapAction] { didSet { saveBindings(); updateLimits() } }
+    /// Shortcuts used only while one app is in front. An empty slot falls back to `bindings`.
+    @Published var appShortcuts: [AppShortcuts] { didSet { saveAppShortcuts(); updateLimits() } }
+    /// The app whose shortcuts the Taps page shows and edits; nil for the everyday ones.
+    @Published var editingApp: String? { didSet { updateLimits() } }
+    /// Bundle ID of the app in front, kept current so tap limits can follow it.
+    private var frontApp: String?
     /// ⌘Q quits Tapper (the default), or only closes the window and leaves
     /// Tapper running in the menu bar.
     @Published var commandQQuits: Bool { didSet { defaults.set(commandQQuits, forKey: "commandQQuits") } }
@@ -39,7 +45,10 @@ final class AppModel: ObservableObject {
     /// be left on by accident.
     @Published var testMode = false {
         // Start the rhythm strip fresh with each test.
-        didSet { if testMode, !oldValue { recentTaps = [] } }
+        didSet {
+            if testMode, !oldValue { recentTaps = [] }
+            updateLimits()
+        }
     }
     @Published var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon"); onMenuBarIconChange(showMenuBarIcon) }
@@ -120,6 +129,7 @@ final class AppModel: ObservableObject {
         resumeOnboardingAtPermissions = d.bool(forKey: "resumeOnboardingAtPermissions")
         d.removeObject(forKey: "resumeOnboardingAtPermissions")
         bindings = Self.loadBindings()
+        appShortcuts = Self.loadAppShortcuts()
         engine = LiveTapEngine(config: TapDetectorConfig())
     }
 
@@ -143,6 +153,17 @@ final class AppModel: ObservableObject {
             guard tape.isRecording else { return }
             tape.lid(t, angle)
             Task { @MainActor in self?.calibration?.model.lidAngle(angle) }
+        }
+
+        frontApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] n in
+            let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                self?.frontApp = id
+                self?.updateLimits()
+            }
         }
 
         appearance.apply()
@@ -197,11 +218,12 @@ final class AppModel: ObservableObject {
         guard enabled, !isPracticing else { return }
         let side = swapSides ? g.side.flipped : g.side
         let slot = GestureSlot(side: side, count: min(g.count, 3))
-        let action = bindings[slot] ?? .none
         if testMode {
-            lastFired = Fired(slot: slot, action: action, date: Date(), test: true)
+            // Show what the page being edited would do, not what the front app (Tapper) would.
+            lastFired = Fired(slot: slot, action: action(slot, in: editingApp), date: Date(), test: true)
             return
         }
+        let action = self.action(slot, in: frontApp)
         let problem = ActionRunner.run(action)
         lastFired = Fired(slot: slot, action: action, date: Date(), problem: problem)
         if showHUD { hud.show(slot: slot, action: action, problem: problem) }
@@ -211,7 +233,7 @@ final class AppModel: ObservableObject {
 
     /// Fire a slot's action from the UI (to try it without tapping).
     func test(_ slot: GestureSlot) {
-        let action = bindings[slot] ?? .none
+        let action = self.action(slot, in: editingApp)
         let problem = ActionRunner.run(action)
         lastFired = Fired(slot: slot, action: action, date: Date(), problem: problem)
         if problem != nil { refreshPermissions() }
@@ -220,17 +242,51 @@ final class AppModel: ObservableObject {
     /// With nothing bound to a double or triple tap on a side, a single tap
     /// there fires at once instead of waiting to see if another follows.
     private func updateLimits() {
+        // Test Taps shows the app being edited, so wait as that app would.
+        let app = testMode ? editingApp : frontApp
         for side in [TapSide.left, .right] {
             // Bindings are stored by the side the user sees; the detector's side is swapped back.
-            let n = (1...3).last { !(bindings[GestureSlot(side: side, count: $0)] ?? .none).isNone } ?? 1
+            let n = (1...3).last { !action(GestureSlot(side: side, count: $0), in: app).isNone } ?? 1
             engine.grouper.setLimit(n, for: swapSides ? side.flipped : side)
         }
     }
 
-    func binding(_ slot: GestureSlot) -> TapAction { bindings[slot] ?? .none }
+    /// What a slot does while `app` is in front: its own shortcut, else the everyday one.
+    func action(_ slot: GestureSlot, in app: String?) -> TapAction {
+        if let own = appShortcuts.first(where: { $0.bundleID == app })?.bindings[slot.id], !own.isNone { return own }
+        return bindings[slot] ?? .none
+    }
+
+    /// The slot's own setting on the page being edited (an app's slot can be empty).
+    func binding(_ slot: GestureSlot) -> TapAction {
+        guard let editingApp else { return bindings[slot] ?? .none }
+        return appShortcuts.first { $0.bundleID == editingApp }?.bindings[slot.id] ?? .none
+    }
+
     func set(_ slot: GestureSlot, _ action: TapAction) {
+        if let editingApp, let i = appShortcuts.firstIndex(where: { $0.bundleID == editingApp }) {
+            appShortcuts[i].bindings[slot.id] = action.isNone ? nil : action
+            return
+        }
         bindings[slot] = action
         bindingsBeforeStarter = nil
+    }
+
+    /// Adds an app (or picks it if already there) and starts editing its shortcuts.
+    func addApp(at url: URL) -> Bool {
+        guard let id = Bundle(url: url)?.bundleIdentifier else { return false }
+        if !appShortcuts.contains(where: { $0.bundleID == id }) {
+            let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            appShortcuts.append(AppShortcuts(bundleID: id, name: name, path: url.path, bindings: [:]))
+            appShortcuts.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        editingApp = id
+        return true
+    }
+
+    func removeApp(_ id: String) {
+        appShortcuts.removeAll { $0.bundleID == id }
+        if editingApp == id { editingApp = nil }
     }
 
     /// Fills all six slots from a starter set. Undo restores what was there.
@@ -246,7 +302,10 @@ final class AppModel: ObservableObject {
         bindingsBeforeStarter = nil
     }
 
-    var anyBindingNeedsAccessibility: Bool { bindings.values.contains { $0.needsAccessibility } }
+    var anyBindingNeedsAccessibility: Bool {
+        bindings.values.contains { $0.needsAccessibility }
+            || appShortcuts.contains { $0.bindings.values.contains { $0.needsAccessibility } }
+    }
     var boundCount: Int { bindings.values.filter { !$0.isNone }.count }
 
     private static func loadBindings() -> [GestureSlot: TapAction] {
@@ -261,6 +320,15 @@ final class AppModel: ObservableObject {
         var raw: [String: TapAction] = [:]
         for (slot, a) in bindings { raw[slot.id] = a }
         if let data = try? JSONEncoder().encode(raw) { defaults.set(data, forKey: "bindings") }
+    }
+
+    private static func loadAppShortcuts() -> [AppShortcuts] {
+        guard let data = UserDefaults.standard.data(forKey: "appShortcuts") else { return [] }
+        return (try? JSONDecoder().decode([AppShortcuts].self, from: data)) ?? []
+    }
+
+    private func saveAppShortcuts() {
+        if let data = try? JSONEncoder().encode(appShortcuts) { defaults.set(data, forKey: "appShortcuts") }
     }
 
     // MARK: Surfaces
@@ -444,4 +512,13 @@ enum Appearance: String, CaseIterable, Identifiable {
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
         }
     }
+}
+
+/// One app's own shortcuts, keyed by `GestureSlot.id`.
+struct AppShortcuts: Codable, Equatable, Identifiable {
+    var bundleID: String
+    var name: String
+    var path: String
+    var bindings: [String: TapAction]
+    var id: String { bundleID }
 }

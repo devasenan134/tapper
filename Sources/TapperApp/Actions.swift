@@ -191,6 +191,8 @@ enum ActionRunner {
             guard !name.isEmpty else { return "Choose a shortcut to run." }
             launch("/usr/bin/shortcuts", ["run", name])
         case .keyboard(let k):
+            // A combo left blank (recording cancelled) would press key code 0, the A key.
+            guard !k.display.isEmpty else { return "Record a keyboard shortcut first." }
             press(CGKeyCode(k.keyCode), CGEventFlags(rawValue: k.modifiers))
         }
         return nil

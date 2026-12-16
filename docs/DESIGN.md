@@ -121,7 +121,7 @@ Fast actions like switching desktops feel best on single taps.
 
 `Sources/TapperApp/`
 
-- **Window**: *Taps* draws the deck from above with the three shortcuts for each side on the palm rest you tap (`PalmRestMap.swift`); click one to edit it below. Starter sets (`StarterSets.swift`) fill all six at once, with Undo. *Surfaces* picks, calibrates and deletes profiles; *General* has the switches, microphone, permissions and open at login.
+- **Window**: *Taps* draws the deck from above with the three shortcuts for each side on the palm rest you tap (`PalmRestMap.swift`); click one to edit it below. Starter sets (`StarterSets.swift`) fill all six at once, with Undo. A picker above the map switches to one app's own six slots (stored by bundle ID); while that app is in front its slots run, and an empty one falls back to the All Apps shortcut. The wait for a double or triple tap follows the app in front. *Surfaces* picks, calibrates and deletes profiles; *General* has the switches, microphone, permissions and open at login.
 - **First launch**: a welcome sheet asks for the three permissions in one place, asks for one real tap (no shortcut runs) so the first thing a new user does is succeed, then offers calibration. Nothing prompts before that.
 - **Test Taps** (Taps page): while on, each gesture lights up the slot it maps to and nothing runs. The rhythm strip under it is always visible but dimmed until test mode is on: tap twice and see the gap against the 0.35 s double-tap window. Switches itself off when you leave the page.
 - **General**: System, Light or Dark appearance; and whether ⌘Q quits Tapper or only closes the window (Quit buttons, logging out and shutting down still quit).

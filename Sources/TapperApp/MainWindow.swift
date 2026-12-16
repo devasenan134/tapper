@@ -113,7 +113,9 @@ struct TapsPage: View {
         Form {
             Section {
                 VStack(spacing: 14) {
-                    StarterSetsBar(model: model)
+                    AppScopeBar(model: model)
+                        .frame(maxWidth: 560)
+                    if model.editingApp == nil { StarterSetsBar(model: model) }
                     PalmRestMap(model: model, selection: $selection)
                         .frame(maxWidth: 560)
                     HStack(spacing: 10) {
@@ -176,7 +178,7 @@ struct TapsPage: View {
             } header: {
                 Text("\(selection.countName) · \(selection.side == .left ? "Left of the Trackpad" : "Right of the Trackpad")")
             } footer: {
-                Text("A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second.")
+                Text(footer)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -191,8 +193,66 @@ struct TapsPage: View {
         }
     }
 
+    private var footer: String {
+        let wait = "A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second."
+        guard let app = model.appShortcuts.first(where: { $0.bundleID == model.editingApp }) else { return wait }
+        return "Used only while \(app.name) is in front. An empty slot does what it does in All Apps. " + wait
+    }
+
     private var needsCalibration: Bool { model.activeProfile == nil && model.sensorProblem == nil }
     private var needsAccessibility: Bool { model.anyBindingNeedsAccessibility && !model.hasAccessibility }
+}
+
+/// Chooses whose shortcuts the Taps page shows: the ones for all apps, or one app's own.
+struct AppScopeBar: View {
+    @ObservedObject var model: AppModel
+    @State private var confirmRemove: AppShortcuts?
+
+    private var current: AppShortcuts? { model.appShortcuts.first { $0.bundleID == model.editingApp } }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Picker("Shortcuts for", selection: $model.editingApp) {
+                Label("All Apps", systemImage: "square.grid.2x2").tag(String?.none)
+                if !model.appShortcuts.isEmpty { Divider() }
+                ForEach(model.appShortcuts) { app in
+                    Label { Text(app.name) } icon: { Image(nsImage: Self.icon(app.path)) }
+                        .tag(Optional(app.bundleID))
+                }
+            }
+            .fixedSize()
+            Button("Add App…") { chooseApp() }
+            Spacer(minLength: 8)
+            if let current {
+                Button("Remove \(current.name)…") { confirmRemove = current }
+                    .buttonStyle(.link)
+                    .font(.system(size: 12))
+            }
+        }
+        .confirmationDialog("Remove \(confirmRemove?.name ?? "")’s shortcuts?", isPresented: Binding(
+            get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
+            Button("Remove", role: .destructive) { if let a = confirmRemove { model.removeApp(a.bundleID) } }
+        } message: {
+            Text("Taps in \(confirmRemove?.name ?? "this app") will do what they do in all apps.")
+        }
+    }
+
+    static func icon(_ path: String) -> NSImage {
+        let image = NSWorkspace.shared.icon(forFile: path).copy() as! NSImage
+        image.size = NSSize(width: 16, height: 16)
+        return image
+    }
+
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Add"
+        panel.message = "Choose an app to give its own tap shortcuts."
+        if panel.runModal() == .OK, let url = panel.url, !model.addApp(at: url) { NSSound.beep() }
+    }
 }
 
 /// A one-line notice with an icon, explanation and optional button.

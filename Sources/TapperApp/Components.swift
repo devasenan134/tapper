@@ -115,7 +115,7 @@ struct ActionMenu: View {
 
     var body: some View {
         Menu {
-            Button { model.set(slot, .none) } label: { Label("Nothing", systemImage: "circle.dashed") }
+            Button { model.set(slot, .none) } label: { Label(noneTitle, systemImage: "circle.dashed") }
             ForEach(BuiltInAction.Group.allCases, id: \.self) { group in
                 Section(group.rawValue) {
                     ForEach(BuiltInAction.allCases.filter { $0.group == group }) { a in
@@ -140,12 +140,15 @@ struct ActionMenu: View {
                 } label: { Label("Keyboard Shortcut…", systemImage: "command") }
             }
         } label: {
-            Label(action.title, systemImage: action.symbol)
+            Label(action.isNone ? noneTitle : action.title, systemImage: action.symbol)
                 .foregroundStyle(action.isNone ? .secondary : .primary)
         }
         .fixedSize()
         .task { shortcuts = await ActionRunner.shortcutNames() }
     }
+
+    /// An app's empty slot isn't "nothing": it does what it does in all apps.
+    private var noneTitle: String { model.editingApp == nil ? "Nothing" : "Same as All Apps" }
 
     private func chooseApp() {
         let panel = NSOpenPanel()

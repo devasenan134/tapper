@@ -75,6 +75,13 @@ private struct SlotTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var action: TapAction { model.binding(slot) }
+    /// On an app's page, what an empty slot does instead (its All Apps shortcut).
+    private var inherited: TapAction { model.editingApp == nil ? .none : model.action(slot, in: nil) }
+
+    private var description: String {
+        if !action.isNone { return action.title }
+        return inherited.isNone ? "Nothing assigned" : "\(inherited.title), from All Apps"
+    }
 
     var body: some View {
         Button(action: select) {
@@ -82,8 +89,12 @@ private struct SlotTile: View {
                 TapCountGlyph(count: slot.count, side: slot.side, size: 5)
                     .frame(width: 24, alignment: .leading)
                     .environment(\.layoutDirection, .leftToRight)
-                if action.isNone {
-                    Text("Add…").foregroundStyle(.secondary)
+                if action.isNone, !inherited.isNone {
+                    Image(systemName: inherited.symbol)
+                        .font(.system(size: 11))
+                    Text(inherited.title)
+                } else if action.isNone {
+                    Text("Add…")
                 } else {
                     Image(systemName: action.symbol)
                         .font(.system(size: 11))
@@ -92,6 +103,7 @@ private struct SlotTile: View {
                 }
                 Spacer(minLength: 0)
             }
+            .foregroundStyle(.secondary)
             .font(.system(size: 12, weight: action.isNone ? .regular : .medium))
             .lineLimit(1)
             .padding(.horizontal, 10)
@@ -112,9 +124,9 @@ private struct SlotTile: View {
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(PressableStyle())
-        .help("\(slot.countName), \(slot.sideName.lowercased()): \(action.isNone ? "nothing assigned" : action.title)")
+        .help("\(slot.countName), \(slot.sideName.lowercased()): \(description)")
         .accessibilityLabel("\(slot.countName), \(slot.sideName)")
-        .accessibilityValue(action.isNone ? "Nothing assigned" : action.title)
+        .accessibilityValue(description)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onChange(of: model.lastFired) {
             guard let f = model.lastFired, f.slot == slot, Date().timeIntervalSince(f.date) < 0.5 else { return }
