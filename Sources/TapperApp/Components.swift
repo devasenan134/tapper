@@ -44,50 +44,44 @@ struct LastTapCaption: View {
     }
 }
 
-// MARK: - One shortcut slot
+// MARK: - The selected tap
 
+/// What the selected tap does, with the one field it may still need
+/// (an app, a web address, a Shortcut or a key combination).
 struct SlotRow: View {
     @ObservedObject var model: AppModel
     let slot: GestureSlot
     @State private var flash = 0.0
     @State private var recording = false
+    @State private var shortcuts: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var action: TapAction { model.binding(slot) }
+    /// An app's empty tap isn't "nothing": it does what it does in all apps.
+    private var inherited: TapAction { model.editingApp == nil ? .none : model.action(slot, in: nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 TapCountGlyph(count: slot.count, side: slot.side, size: 6)
                     .frame(width: 30, alignment: slot.side == .left ? .leading : .trailing)
-                Text(slot.countName)
+                if action.isNone {
+                    Text(inherited.isNone ? "Nothing yet: pick an action on the right." : "Same as All Apps: \(inherited.title)")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label(action.title, systemImage: action.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                }
                 Spacer()
-                ActionMenu(model: model, slot: slot, recording: $recording)
-                Button { model.test(slot) } label: {
-                    Image(systemName: "play.fill").font(.system(size: 10))
+                if !action.isNone {
+                    Button("Clear") { model.set(slot, .none) }
+                        .help(model.editingApp == nil ? "This tap does nothing" : "Use the All Apps action again")
                 }
-                .buttonStyle(.borderless)
-                .help("Try it now")
-                .disabled(action.isNone)
-                .opacity(action.isNone ? 0.35 : 1)
+                Button { model.test(slot) } label: { Label("Try", systemImage: "play.fill") }
+                    .help("Run it now, without tapping")
+                    .disabled(model.action(slot, in: model.editingApp).isNone)
             }
-            switch action {
-            case .openURL(let url):
-                TextField("Web address", text: Binding(
-                    get: { url },
-                    set: { model.set(slot, .openURL($0)) }), prompt: Text("example.com"))
-                    .textFieldStyle(.roundedBorder)
-                    .padding(.leading, 40)
-            case .keyboard(let combo):
-                HStack {
-                    Text("Shortcut").foregroundStyle(.secondary)
-                    Spacer()
-                    ShortcutRecorder(combo: combo, recording: $recording) { model.set(slot, .keyboard($0)) }
-                }
-                .padding(.leading, 40)
-            default:
-                EmptyView()
-            }
+            detail.padding(.leading, 40)
         }
         .padding(.vertical, 2)
         .background(
@@ -101,62 +95,51 @@ struct SlotRow: View {
             flash = 1
             withAnimation(reduceMotion ? .easeOut(duration: 0.5) : .spring(response: 0.6, dampingFraction: 1)) { flash = 0 }
         }
+        .onAppear(perform: finishSetup)
+        .onChange(of: model.needsSetup) { finishSetup() }
+        .task(id: action.kind) { if action.kind == "runShortcut" { shortcuts = await ActionRunner.shortcutNames() } }
     }
-}
 
-/// Pick what a slot does.
-struct ActionMenu: View {
-    @ObservedObject var model: AppModel
-    let slot: GestureSlot
-    @Binding var recording: Bool
-    @State private var shortcuts: [String] = []
-
-    private var action: TapAction { model.binding(slot) }
-
-    var body: some View {
-        Menu {
-            Button { model.set(slot, .none) } label: { Label(noneTitle, systemImage: "circle.dashed") }
-            let suggested = AppSuggestions.actions(for: model.editingApp)
-            if !suggested.isEmpty {
-                Section(model.appShortcuts.first { $0.bundleID == model.editingApp }?.name ?? "This App") {
-                    ForEach(suggested, id: \.name) { a in
-                        Button { model.set(slot, .keyboard(a.combo)) } label: { Text("\(a.name)   \(a.combo.display)") }
-                    }
-                }
+    @ViewBuilder private var detail: some View {
+        switch action {
+        case .openURL(let url):
+            TextField("Web address", text: Binding(get: { url }, set: { model.set(slot, .openURL($0)) }),
+                      prompt: Text("example.com"))
+                .textFieldStyle(.roundedBorder)
+        case .keyboard(let combo) where combo.name == nil:
+            HStack {
+                Text("Keys to press").foregroundStyle(.secondary)
+                Spacer()
+                ShortcutRecorder(combo: combo, recording: $recording) { model.set(slot, .keyboard($0)) }
             }
-            ForEach(BuiltInAction.Group.allCases, id: \.self) { group in
-                Section(group.rawValue) {
-                    ForEach(BuiltInAction.allCases.filter { $0.group == group }) { a in
-                        Button { model.set(slot, .builtIn(a)) } label: { Label(a.title, systemImage: a.symbol) }
-                    }
-                }
+        case .openApp(let path):
+            HStack {
+                Text(path.isEmpty ? "No app chosen" : FileManager.default.displayName(atPath: path))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(path.isEmpty ? "Choose App…" : "Change…") { chooseApp() }
             }
-            Section("Custom") {
-                Button { chooseApp() } label: { Label("Open App…", systemImage: "app.dashed") }
-                Button { model.set(slot, .openURL("")) } label: { Label("Open Website…", systemImage: "safari") }
-                Menu {
-                    if shortcuts.isEmpty {
-                        Text("No shortcuts in the Shortcuts app")
-                    }
-                    ForEach(shortcuts, id: \.self) { name in
-                        Button(name) { model.set(slot, .runShortcut(name)) }
-                    }
-                } label: { Label("Run Shortcut", systemImage: "square.2.layers.3d") }
-                Button {
-                    model.set(slot, .keyboard(KeyCombo(keyCode: 0, modifiers: 0, display: "")))
-                    recording = true
-                } label: { Label("Keyboard Shortcut…", systemImage: "command") }
+        case .runShortcut(let name):
+            Picker("Shortcut", selection: Binding(get: { name }, set: { model.set(slot, .runShortcut($0)) })) {
+                if name.isEmpty { Text("Choose…").tag("") }
+                if shortcuts.isEmpty, !name.isEmpty { Text(name).tag(name) }
+                ForEach(shortcuts, id: \.self) { Text($0).tag($0) }
             }
-        } label: {
-            Label(action.isNone ? noneTitle : action.title, systemImage: action.symbol)
-                .foregroundStyle(action.isNone ? .secondary : .primary)
+        default:
+            EmptyView()
         }
-        .fixedSize()
-        .task { shortcuts = await ActionRunner.shortcutNames() }
     }
 
-    /// An app's empty slot isn't "nothing": it does what it does in all apps.
-    private var noneTitle: String { model.editingApp == nil ? "Nothing" : "Same as All Apps" }
+    /// Right after an action that needs a detail is placed here, ask for it.
+    private func finishSetup() {
+        guard model.needsSetup == slot else { return }
+        model.needsSetup = nil
+        switch action {
+        case .keyboard(let k) where k.display.isEmpty: recording = true
+        case .openApp(let path) where path.isEmpty: DispatchQueue.main.async { chooseApp() }
+        default: break
+        }
+    }
 
     private func chooseApp() {
         let panel = NSOpenPanel()
@@ -169,6 +152,129 @@ struct ActionMenu: View {
         if panel.runModal() == .OK, let url = panel.url {
             model.set(slot, .openApp(path: url.path))
         }
+    }
+}
+
+// MARK: - Actions library
+
+/// Every action in one list, grouped by kind, in the inspector beside the map
+/// (like the action library in the Shortcuts app). Drag a row onto a tap, or
+/// click it to give it to the selected tap, which also works from the keyboard.
+struct ActionLibrary: View {
+    @ObservedObject var model: AppModel
+    @Binding var selection: GestureSlot
+    @State private var query = ""
+
+    struct Item: Identifiable {
+        let title: String
+        let symbol: String
+        let action: TapAction
+        /// Custom items match any action of their kind (any app, any keys).
+        var custom = false
+        var id: String { title }
+    }
+
+    private var groups: [(title: String, items: [Item])] {
+        var out: [(String, [Item])] = []
+        let own = AppSuggestions.actions(for: model.editingApp)
+        if !own.isEmpty {
+            let name = model.appShortcuts.first { $0.bundleID == model.editingApp }?.name ?? "This App"
+            out.append((name, own.map { Item(title: $0.name, symbol: "command", action: .keyboard($0.combo)) }))
+        }
+        for group in BuiltInAction.Group.allCases {
+            out.append((group.rawValue, BuiltInAction.allCases.filter { $0.group == group }
+                .map { Item(title: $0.title, symbol: $0.symbol, action: .builtIn($0)) }))
+        }
+        out.append(("Custom", [
+            Item(title: "Open App", symbol: "app.dashed", action: .openApp(path: ""), custom: true),
+            Item(title: "Open Website", symbol: "safari", action: .openURL(""), custom: true),
+            Item(title: "Run Shortcut", symbol: "square.2.layers.3d", action: .runShortcut(""), custom: true),
+            Item(title: "Press Keys", symbol: "command", action: .keyboard(KeyCombo(keyCode: 0, modifiers: 0, display: "")), custom: true),
+        ]))
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return out }
+        return out.map { ($0.0, $0.1.filter { $0.title.localizedCaseInsensitiveContains(q) }) }.filter { !$0.1.isEmpty }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Search Actions", text: $query, prompt: Text("Search"))
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            List {
+                ForEach(groups, id: \.title) { group in
+                    Section(group.title) {
+                        ForEach(group.items) { item in
+                            LibraryRow(item: item, current: isCurrent(item)) { model.assign(item.action, to: selection) }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            .overlay {
+                if groups.isEmpty { Text("No Actions Found").foregroundStyle(.secondary) }
+            }
+            Text("Drag an action onto a tap, or click it to use it for the selected tap.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+        }
+    }
+
+    private func isCurrent(_ item: Item) -> Bool {
+        let now = model.binding(selection)
+        guard item.custom else { return now == item.action }
+        if case .keyboard(let k) = now, k.name != nil { return false }
+        return now.kind == item.action.kind
+    }
+}
+
+private struct LibraryRow: View {
+    let item: ActionLibrary.Item
+    let current: Bool
+    let assign: () -> Void
+
+    var body: some View {
+        Button(action: assign) {
+            HStack(spacing: 8) {
+                Image(systemName: item.symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 18)
+                Text(item.title).lineLimit(1)
+                Spacer(minLength: 4)
+                if current {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .draggable(item.action.dragPayload) {
+            Label(item.title, systemImage: item.symbol)
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accentColor))
+                .foregroundStyle(.white)
+        }
+        .help("Drag onto a tap, or click to use for the selected tap")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+}
+
+extension TapAction {
+    /// Dragged between the actions panel and the map as JSON text.
+    var dragPayload: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    init?(dragPayload: String) {
+        guard let a = try? JSONDecoder().decode(TapAction.self, from: Data(dragPayload.utf8)) else { return nil }
+        self = a
     }
 }
 

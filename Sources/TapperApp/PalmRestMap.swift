@@ -72,6 +72,8 @@ private struct SlotTile: View {
     let selected: Bool
     let select: () -> Void
     @State private var flash = 0.0
+    /// An action from the panel is being dragged over this tile.
+    @State private var targeted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var action: TapAction { model.binding(slot) }
@@ -118,12 +120,20 @@ private struct SlotTile: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(action.isNone ? 0.18 : 0.1),
-                                  style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: action.isNone && !selected ? [3, 3] : []))
+                    .strokeBorder(selected || targeted ? Color.accentColor : Color.primary.opacity(action.isNone ? 0.18 : 0.1),
+                                  style: StrokeStyle(lineWidth: selected || targeted ? 2 : 1, dash: action.isNone && !selected && !targeted ? [3, 3] : []))
             )
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(PressableStyle())
+        .scaleEffect(targeted ? 1.04 : 1)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.25, dampingFraction: 1), value: targeted)
+        .dropDestination(for: String.self) { items, _ in
+            guard let a = items.first.flatMap(TapAction.init(dragPayload:)) else { return false }
+            select()
+            model.assign(a, to: slot)
+            return true
+        } isTargeted: { targeted = $0 }
         .help("\(slot.countName), \(slot.sideName.lowercased()): \(description)")
         .accessibilityLabel("\(slot.countName), \(slot.sideName)")
         .accessibilityValue(description)

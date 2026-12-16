@@ -253,8 +253,9 @@ final class AppModel: ObservableObject {
 
     /// What a slot does while `app` is in front: its own shortcut, else the everyday one.
     func action(_ slot: GestureSlot, in app: String?) -> TapAction {
-        if let own = appShortcuts.first(where: { $0.bundleID == app })?.bindings[slot.id], !own.isNone { return own }
-        return bindings[slot] ?? .none
+        if let own = appShortcuts.first(where: { $0.bundleID == app })?.bindings[slot.id], !own.isNone, !own.isIncomplete { return own }
+        let all = bindings[slot] ?? .none
+        return all.isIncomplete ? .none : all
     }
 
     /// The slot's own setting on the page being edited (an app's slot can be empty).
@@ -270,6 +271,16 @@ final class AppModel: ObservableObject {
         }
         bindings[slot] = action
         bindingsBeforeStarter = nil
+    }
+
+    /// Set when an action that still needs a detail (an app to open, keys to
+    /// press) is placed on a tap, so the page asks for it straight away.
+    @Published var needsSetup: GestureSlot?
+
+    /// Puts an action on a tap from the actions panel (by click or drag).
+    func assign(_ action: TapAction, to slot: GestureSlot) {
+        set(slot, action)
+        needsSetup = slot
     }
 
     /// Adds an app (or picks it if already there) and starts editing its shortcuts.

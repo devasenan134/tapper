@@ -125,6 +125,7 @@ enum TapAction: Hashable, Codable {
         switch self {
         case .none: return "Nothing"
         case .builtIn(let a): return a.title
+        case .openApp(let path) where path.isEmpty: return "Open App"
         case .openApp(let path): return "Open \(FileManager.default.displayName(atPath: path).replacingOccurrences(of: ".app", with: ""))"
         case .openURL(let url): return url.isEmpty ? "Open Website" : "Open \(URL(string: url)?.host() ?? url)"
         case .runShortcut(let name): return name.isEmpty ? "Run Shortcut" : "Run “\(name)”"
@@ -144,6 +145,17 @@ enum TapAction: Hashable, Codable {
     }
 
     var isNone: Bool { self == .none }
+
+    /// Placed but never finished (no app, address, Shortcut or keys chosen): runs like an empty tap.
+    var isIncomplete: Bool {
+        switch self {
+        case .openApp(let p): return p.isEmpty
+        case .openURL(let u): return u.trimmingCharacters(in: .whitespaces).isEmpty
+        case .runShortcut(let n): return n.isEmpty
+        case .keyboard(let k): return k.display.isEmpty
+        default: return false
+        }
+    }
 
     var needsAccessibility: Bool {
         switch self {
@@ -182,6 +194,7 @@ enum ActionRunner {
         case .builtIn(let a):
             return run(a)
         case .openApp(let path):
+            guard !path.isEmpty else { return "Choose an app to open." }
             let url = URL(fileURLWithPath: path)
             guard FileManager.default.fileExists(atPath: path) else { return "\(url.lastPathComponent) wasn't found." }
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())

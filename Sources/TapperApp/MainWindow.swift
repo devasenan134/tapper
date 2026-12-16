@@ -31,20 +31,28 @@ final class Navigation: ObservableObject {
 final class MainWindowController: NSObject, NSWindowDelegate {
     private let window: NSWindow
     var onClose: () -> Void = {}
+    /// Room for the sidebar, the map and the actions inspector side by side.
+    private static let minSize = NSSize(width: 960, height: 560)
 
     init(model: AppModel, nav: Navigation) {
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 600),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 660),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
         window.title = "Tapper"
         window.isReleasedWhenClosed = false
         window.toolbarStyle = .unified
-        window.contentMinSize = NSSize(width: 640, height: 480)
+        window.contentMinSize = Self.minSize
         window.contentViewController = NSHostingController(rootView: MainView(model: model, nav: nav))
-        window.setContentSize(NSSize(width: 760, height: 600))
+        window.setContentSize(NSSize(width: 1040, height: 660))
         window.delegate = self
         if !window.setFrameUsingName("TapperMain") { window.center() }
+        // A frame saved by an older, narrower layout isn't raised to the new minimum on its own.
+        let content = window.contentRect(forFrameRect: window.frame).size
+        if content.width < Self.minSize.width || content.height < Self.minSize.height {
+            window.setContentSize(NSSize(width: max(content.width, 1040), height: max(content.height, 660)))
+            window.center()
+        }
         window.setFrameAutosaveName("TapperMain")
     }
 
@@ -58,22 +66,68 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) { onClose() }
 }
 
+/// Sidebar: the taps for all apps, then each app with its own taps (added
+/// from the bottom of the sidebar, like playlists in Music), then settings.
 struct MainView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var nav: Navigation
+    @State private var confirmRemove: AppShortcuts?
+
+    /// One sidebar row: "taps", "app:<bundle ID>", "surfaces" or "general".
+    private var sidebarSelection: Binding<String?> {
+        Binding(get: {
+            guard let page = nav.page else { return nil }
+            if page == .taps, let app = model.editingApp { return "app:" + app }
+            return page.rawValue
+        }, set: { value in
+            guard let value else { return }
+            if value.hasPrefix("app:") {
+                model.editingApp = String(value.dropFirst(4))
+                nav.page = .taps
+            } else {
+                if value == "taps" { model.editingApp = nil }
+                nav.page = Navigation.Page(rawValue: value)
+            }
+        })
+    }
 
     var body: some View {
         NavigationSplitView {
-            List(Navigation.Page.allCases, selection: $nav.page) { page in
-                Label(page.title, systemImage: page.symbol).tag(page)
+            List(selection: sidebarSelection) {
+                Section("Taps") {
+                    Label("All Apps", systemImage: "square.grid.2x2").tag("taps")
+                    ForEach(model.appShortcuts) { app in
+                        Label { Text(app.name) } icon: { Image(nsImage: AppIcon.image(app.path)) }
+                            .tag("app:" + app.bundleID)
+                            .contextMenu { Button("Remove \(app.name)…") { confirmRemove = app } }
+                    }
+                }
+                Section("Settings") {
+                    Label(Navigation.Page.surfaces.title, systemImage: Navigation.Page.surfaces.symbol).tag("surfaces")
+                    Label(Navigation.Page.general.title, systemImage: Navigation.Page.general.symbol).tag("general")
+                }
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+            .onDeleteCommand {
+                if nav.page == .taps, let app = model.appShortcuts.first(where: { $0.bundleID == model.editingApp }) { confirmRemove = app }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                AddAppMenu(model: model) { nav.page = .taps }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             switch nav.page ?? .taps {
-            case .taps: TapsPage(model: model, nav: nav)
+            case .taps: TapsPage(model: model, nav: nav, confirmRemove: $confirmRemove)
             case .surfaces: SurfacesPage(model: model)
             case .general: GeneralPage(model: model)
             }
+        }
+        .confirmationDialog("Remove \(confirmRemove?.name ?? "")’s taps?", isPresented: Binding(
+            get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
+            Button("Remove", role: .destructive) { if let a = confirmRemove { model.removeApp(a.bundleID) } }
+        } message: {
+            Text("Taps in \(confirmRemove?.name ?? "this app") will do what they do in all apps.")
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
@@ -100,58 +154,25 @@ private struct UpdateSheetHost: View {
     }
 }
 
+
 // MARK: - Taps
 
+/// The map of taps in the middle, what the selected tap does under it, and
+/// the actions library in the inspector on the right. Page-wide commands
+/// (starter sets, Test Taps, help) live in the toolbar.
 struct TapsPage: View {
     @ObservedObject var model: AppModel
     @ObservedObject var nav: Navigation
+    @Binding var confirmRemove: AppShortcuts?
     @State private var showTips = false
+    @State private var showLibrary = true
     @State private var selection = GestureSlot(side: .right, count: 1)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var app: AppShortcuts? { model.appShortcuts.first { $0.bundleID == model.editingApp } }
+
     var body: some View {
         Form {
-            Section {
-                VStack(spacing: 14) {
-                    AppScopeBar(model: model)
-                        .frame(maxWidth: 560)
-                    if model.editingApp == nil { StarterSetsBar(model: model) }
-                    PalmRestMap(model: model, selection: $selection)
-                        .frame(maxWidth: 560)
-                    HStack(spacing: 10) {
-                        LastTapCaption(model: model)
-                        Spacer(minLength: 8)
-                        Button("How to Tap…") { showTips = true }
-                            .buttonStyle(.link)
-                            .font(.system(size: 12))
-                    }
-                    .frame(maxWidth: 560)
-                    VStack(alignment: .leading, spacing: 14) {
-                        Toggle(isOn: $model.testMode) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Test Taps").font(.system(size: 12, weight: .medium))
-                                Text(model.testMode
-                                     ? "Tap away: each gesture lights up its shortcut, but nothing runs."
-                                     : "Check single, double and triple taps without running anything.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        RhythmPractice(model: model, active: model.testMode)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(model.testMode ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.03)))
-                    .frame(maxWidth: 560)
-                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 1), value: model.testMode)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-            }
-
             if model.sensorProblem != nil || needsCalibration || needsAccessibility {
                 Section {
                     if let problem = model.sensorProblem {
@@ -173,18 +194,68 @@ struct TapsPage: View {
             }
 
             Section {
+                VStack(spacing: 12) {
+                    PalmRestMap(model: model, selection: $selection)
+                        .frame(maxWidth: 560)
+                    LastTapCaption(model: model)
+                        .frame(maxWidth: 560, alignment: .leading)
+                    if model.testMode {
+                        RhythmPractice(model: model, active: true)
+                            .frame(maxWidth: 560)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 1), value: model.testMode)
+            } footer: {
+                Group {
+                    if let app {
+                        Text("These taps work only while \(app.name) is in front. Grey ones do what they do in all apps.")
+                    } else if model.bindingsBeforeStarter != nil {
+                        HStack(spacing: 6) {
+                            Text("All six taps filled from a starter set.")
+                            Button("Undo") { model.undoStarter() }.buttonStyle(.link)
+                        }
+                    } else if model.appShortcuts.isEmpty {
+                        Text("Taps can do something else in each app, like mute in Zoom: use Add App at the bottom of the sidebar.")
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+
+            Section {
                 SlotRow(model: model, slot: selection)
                     .id(selection)
             } header: {
-                Text("\(selection.countName) · \(selection.side == .left ? "Left of the Trackpad" : "Right of the Trackpad")")
+                Text("\(selection.countName), \(selection.side == .left ? "left of the trackpad" : "right of the trackpad")")
             } footer: {
-                Text(footer)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text("Single taps run at once, unless that side also has a double or triple tap: then they wait a third of a second.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Taps")
+        .navigationTitle(app?.name ?? "All Apps")
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let app {
+                    Button { confirmRemove = app } label: { Label("Remove \(app.name)", systemImage: "minus.circle") }
+                        .help("Remove \(app.name)’s own taps")
+                } else {
+                    StarterSetMenu(model: model)
+                }
+                Toggle(isOn: $model.testMode) { Label("Test Taps", systemImage: "hand.tap") }
+                    .help(model.testMode ? "Stop testing: shortcuts run again" : "Test taps: each one lights up its shortcut, nothing runs")
+                Button { showTips = true } label: { Label("How to Tap", systemImage: "questionmark.circle") }
+                    .help("How to tap")
+                Button { showLibrary.toggle() } label: { Label("Actions", systemImage: "sidebar.right") }
+                    .help(showLibrary ? "Hide actions" : "Show actions")
+            }
+        }
+        .inspector(isPresented: $showLibrary) {
+            ActionLibrary(model: model, selection: $selection)
+                .inspectorColumnWidth(min: 220, ideal: 250, max: 320)
+        }
         .sheet(isPresented: $showTips) { TappingTipsView(model: model) }
         .onDisappear { model.testMode = false }
         .onChange(of: model.lastFired) {
@@ -193,67 +264,39 @@ struct TapsPage: View {
         }
     }
 
-    private var footer: String {
-        let wait = "A side with only a single tap assigned reacts instantly; adding a double or triple tap makes single taps there wait a third of a second."
-        guard let app = model.appShortcuts.first(where: { $0.bundleID == model.editingApp }) else { return wait }
-        return "Used only while \(app.name) is in front. An empty slot does what it does in All Apps. " + wait
-    }
-
     private var needsCalibration: Bool { model.activeProfile == nil && model.sensorProblem == nil }
     private var needsAccessibility: Bool { model.anyBindingNeedsAccessibility && !model.hasAccessibility }
 }
 
-/// Whose taps the page shows: All Apps, or one app's own. Apps sit in a row
-/// of chips so the idea is visible at a glance; Add App suggests apps Tapper
-/// knows and apps that are open, before falling back to a file dialog.
-struct AppScopeBar: View {
+/// Toolbar pull-down that fills all six taps from a starter set, with Undo.
+struct StarterSetMenu: View {
     @ObservedObject var model: AppModel
-    @State private var confirmRemove: AppShortcuts?
-    /// Kept current as apps are added, launched and quit.
+
+    var body: some View {
+        Menu {
+            ForEach(StarterSet.all) { set in
+                Button { model.apply(set) } label: { Label(set.title, systemImage: set.symbol) }
+            }
+            if model.bindingsBeforeStarter != nil {
+                Divider()
+                Button("Undo Starter Set") { model.undoStarter() }
+            }
+        } label: {
+            Label("Starter Sets", systemImage: "wand.and.stars")
+        }
+        .help("Fill all six taps with a ready-made set")
+    }
+}
+
+/// "Add App" at the bottom of the sidebar: apps Tapper has ready-made taps
+/// for, then apps open now, then any app.
+struct AddAppMenu: View {
+    @ObservedObject var model: AppModel
+    var onAdd: () -> Void
     @State private var suggested: [URL] = []
     @State private var running: [URL] = []
 
-    private var current: AppShortcuts? { model.appShortcuts.first { $0.bundleID == model.editingApp } }
-
     var body: some View {
-        VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip(title: "All Apps", selected: model.editingApp == nil) {
-                        Image(systemName: "square.grid.2x2").font(.system(size: 11))
-                    } action: { model.editingApp = nil }
-                    ForEach(model.appShortcuts) { app in
-                        chip(title: app.name, selected: model.editingApp == app.bundleID) {
-                            Image(nsImage: Self.icon(app.path))
-                        } action: { model.editingApp = app.bundleID }
-                        .contextMenu { Button("Remove \(app.name)…") { confirmRemove = app } }
-                    }
-                    addMenu
-                }
-                .padding(.vertical, 1)
-            }
-            .scrollClipDisabled()
-            HStack(spacing: 6) {
-                if let current {
-                    Text("These taps work only in \(current.name). Grey ones do what they do in all apps.")
-                    Button("Remove…") { confirmRemove = current }.buttonStyle(.link)
-                } else {
-                    Text("Taps can do something different in each app, like mute in Zoom or next tab in a browser.")
-                }
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-        }
-        .confirmationDialog("Remove \(confirmRemove?.name ?? "")’s taps?", isPresented: Binding(
-            get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } })) {
-            Button("Remove", role: .destructive) { if let a = confirmRemove { model.removeApp(a.bundleID) } }
-        } message: {
-            Text("Taps in \(confirmRemove?.name ?? "this app") will do what they do in all apps.")
-        }
-    }
-
-    private var addMenu: some View {
         Menu {
             if !suggested.isEmpty {
                 Section("Ready-Made Taps") { ForEach(suggested, id: \.self) { appButton($0) } }
@@ -264,12 +307,11 @@ struct AppScopeBar: View {
             Button("Other App…") { chooseApp() }
         } label: {
             Label("Add App", systemImage: "plus")
-                .font(.system(size: 12, weight: .medium))
         }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .fixedSize()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help("Give an app its own taps")
         .onAppear(perform: refreshChoices)
         .onChange(of: model.appShortcuts) { refreshChoices() }
@@ -278,11 +320,13 @@ struct AppScopeBar: View {
     }
 
     private func appButton(_ url: URL) -> some View {
-        Button {
-            if !model.addApp(at: url) { NSSound.beep() }
-        } label: {
-            Label { Text(Self.name(url)) } icon: { Image(nsImage: Self.icon(url.path)) }
+        Button { add(url) } label: {
+            Label { Text(AppIcon.name(url)) } icon: { Image(nsImage: AppIcon.image(url.path)) }
         }
+    }
+
+    private func add(_ url: URL) {
+        if model.addApp(at: url) { onAdd() } else { NSSound.beep() }
     }
 
     private func refreshChoices() {
@@ -293,36 +337,7 @@ struct AppScopeBar: View {
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != Bundle.main.bundleIdentifier }
             .compactMap(\.bundleURL)
             .filter { !known.contains($0.path) }
-            .sorted { Self.name($0).localizedStandardCompare(Self.name($1)) == .orderedAscending }
-    }
-
-    private func chip<Icon: View>(title: String, selected: Bool, @ViewBuilder icon: () -> Icon,
-                                  action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                icon()
-                Text(title)
-            }
-            .font(.system(size: 12, weight: selected ? .semibold : .medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(Capsule().fill(selected ? Color.accentColor : Color.primary.opacity(0.06)))
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(selected ? 0 : 0.1)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    static func name(_ url: URL) -> String {
-        FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-    }
-
-    static func icon(_ path: String) -> NSImage {
-        let image = NSWorkspace.shared.icon(forFile: path).copy() as! NSImage
-        image.size = NSSize(width: 16, height: 16)
-        return image
+            .sorted { AppIcon.name($0).localizedStandardCompare(AppIcon.name($1)) == .orderedAscending }
     }
 
     private func chooseApp() {
@@ -333,7 +348,19 @@ struct AppScopeBar: View {
         panel.allowsMultipleSelection = false
         panel.prompt = "Add"
         panel.message = "Choose an app to give its own taps."
-        if panel.runModal() == .OK, let url = panel.url, !model.addApp(at: url) { NSSound.beep() }
+        if panel.runModal() == .OK, let url = panel.url { add(url) }
+    }
+}
+
+enum AppIcon {
+    static func name(_ url: URL) -> String {
+        FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
+
+    static func image(_ path: String) -> NSImage {
+        let image = NSWorkspace.shared.icon(forFile: path).copy() as! NSImage
+        image.size = NSSize(width: 16, height: 16)
+        return image
     }
 }
 
